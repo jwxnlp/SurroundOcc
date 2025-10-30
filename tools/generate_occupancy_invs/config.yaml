@@ -2,8 +2,8 @@
 'min_density': 0.1
 'n_threads': -1
 'downsample': False
-'voxel_size': 0.5
+'voxel_size': [0.25, 0.25, 1.0]
 'max_nn': 20
-'pc_range':  [0, -24, -4, 200, 24, 4] # [xmin, ymin, zmin, xmax, ymax, zmax]
-'occ_size':  [400, 96, 16]
+'pc_range':  [-100, -15, -4, 300, 15, 4] # [xmin, ymin, zmin, xmax, ymax, zmax]
+'occ_size':  [1600, 120, 8]
 'self_range': [6.0, 4.0, 6.0]

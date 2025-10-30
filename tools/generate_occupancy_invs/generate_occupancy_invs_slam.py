@@ -22,7 +22,7 @@ def parse_args():
     )
     #----------------------------------------------------------------------------------------------------------------------------
     parser.add_argument(
-        "--data_dir", type=str, default=r"/mnt/luci-nas/jiangwei/workspace/SurroundOcc/data/invs_occ_train", help=""
+        "--data_dir", type=str, default=r"/mnt/luci-nas/jiangwei/workspace/SurroundOcc/data/invs_occ_v0.0.3_BEV/invs_occ_val", help=""
     )
     parser.add_argument(
         "--raw_data_dir", type=str, default=r"/mnt/luci-nas/jiangwei/workspace/centerpoint/data/inceptio_lidar/raw_data_invs", help=""
@@ -32,7 +32,7 @@ def parse_args():
     )
 
     parser.add_argument(
-        "--lidar_gt_pkl_path", type=str, default=r"/mnt/luci-nas/jiangwei/workspace/centerpoint/data/inceptio_lidar/dataset/invs_v1.0/infos_train_veh_invs_v1.0_02sweeps_withvelo_filter_True.pkl", help=""
+        "--lidar_gt_pkl_path", type=str, default=r"/mnt/luci-nas/jiangwei/workspace/centerpoint/data/inceptio_lidar/dataset/invs_v1.0/infos_val_veh_invs_v1.0_02sweeps_withvelo_filter_True.pkl", help=""
     )
 
     #------------------------------------------------
@@ -60,10 +60,10 @@ def parse_args():
 
     # multi_processing
     parser.add_argument(
-        "--n_proc", type=int, default=32, help="number of processing"
+        "--n_proc", type=int, default=4, help="number of processing"
     )
     parser.add_argument(
-        "--gpu_ids", type=str, default="0,1,2,3,4,5,6,7", help="GPU ids"
+        "--gpu_ids", type=str, default="0", help="GPU ids"
     )
     return parser.parse_args()
 
@@ -623,9 +623,9 @@ def process(proc_ordinal, gpu_id, args, config, invs_yaml, moment_ids, moment2gt
 
             ################## convert points to voxels ##############
             pcd_np = scene_points
-            pcd_np[:, 0] = (pcd_np[:, 0] - pc_range[0]) / voxel_size
-            pcd_np[:, 1] = (pcd_np[:, 1] - pc_range[1]) / voxel_size
-            pcd_np[:, 2] = (pcd_np[:, 2] - pc_range[2]) / voxel_size
+            pcd_np[:, 0] = (pcd_np[:, 0] - pc_range[0]) / voxel_size[0]
+            pcd_np[:, 1] = (pcd_np[:, 1] - pc_range[1]) / voxel_size[1]
+            pcd_np[:, 2] = (pcd_np[:, 2] - pc_range[2]) / voxel_size[2]
             pcd_np = np.floor(pcd_np).astype(int) # max integer <= x
 
             voxel = np.zeros(occ_size)
@@ -640,7 +640,10 @@ def process(proc_ordinal, gpu_id, args, config, invs_yaml, moment_ids, moment2gt
             # [gt_.shape[0], gt_.shape[1], gt_.shape[2], 3]
             vv = np.stack([X, Y, Z], axis=-1)
             fov_voxels = vv[gt_ > 0]
-            fov_voxels[:, :3] = (fov_voxels[:, :3] + 0.5) * voxel_size
+            # fov_voxels[:, :3] = (fov_voxels[:, :3] + 0.5) * voxel_size
+            fov_voxels[:, 0] = (fov_voxels[:, 0] + 0.5) * voxel_size[0]
+            fov_voxels[:, 1] = (fov_voxels[:, 1] + 0.5) * voxel_size[1]
+            fov_voxels[:, 2] = (fov_voxels[:, 2] + 0.5) * voxel_size[2]
             fov_voxels[:, 0] += pc_range[0]
             fov_voxels[:, 1] += pc_range[1]
             fov_voxels[:, 2] += pc_range[2]        
@@ -673,9 +676,9 @@ def process(proc_ordinal, gpu_id, args, config, invs_yaml, moment_ids, moment2gt
 
                 # to voxel coordinate
                 pcd_np = dense_voxels_with_semantic
-                pcd_np[:, 0] = (pcd_np[:, 0] - pc_range[0]) / voxel_size
-                pcd_np[:, 1] = (pcd_np[:, 1] - pc_range[1]) / voxel_size
-                pcd_np[:, 2] = (pcd_np[:, 2] - pc_range[2]) / voxel_size
+                pcd_np[:, 0] = (pcd_np[:, 0] - pc_range[0]) / voxel_size[0]
+                pcd_np[:, 1] = (pcd_np[:, 1] - pc_range[1]) / voxel_size[1]
+                pcd_np[:, 2] = (pcd_np[:, 2] - pc_range[2]) / voxel_size[2]
                 dense_voxels_with_semantic = np.floor(pcd_np).astype(int)
 
                 pc_save_path = os.path.join(

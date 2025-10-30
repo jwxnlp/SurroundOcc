@@ -20,10 +20,10 @@ def parse_args():
     )
     
     parser.add_argument(
-        "--occ_dir", type=str, default=r"/mnt/luci-nas/jiangwei/workspace/SurroundOcc/data/invs_occ_train", help=""
+        "--occ_dir", type=str, default=r"/mnt/luci-nas/jiangwei/workspace/SurroundOcc/data/invs_occ_v0.0.3_BEV/invs_occ_val", help=""
     )
     parser.add_argument(
-        "--split", type=str, default="train", help=""
+        "--split", type=str, default="val", help=""
     )
 
     # slam feature
