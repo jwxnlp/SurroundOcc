@@ -4,7 +4,8 @@
 #  Modified by Zhiqi Li
 # ---------------------------------------------
 from data_converter.create_gt_database import create_groundtruth_database
-from data_converter import nuscenes_converter_new as nuscenes_converter
+# from data_converter import nuscenes_converter_new as nuscenes_converter
+from data_converter import nuscenes_converter as nuscenes_converter
 from data_converter import lyft_converter as lyft_converter
 from data_converter import kitti_converter as kitti
 #from data_converter import indoor_converter as indoor
@@ -194,36 +195,36 @@ def waymo_data_prep(root_path,
 
 
 parser = argparse.ArgumentParser(description='Data converter arg parser')
-parser.add_argument('dataset', metavar='kitti', help='name of the dataset')
+parser.add_argument('dataset', metavar='kitti', help='name of the dataset') # nuscenes
 parser.add_argument(
     '--root-path',
     type=str,
     default='./data/kitti',
-    help='specify the root path of dataset')
+    help='specify the root path of dataset') # ./data/nuscenes
 parser.add_argument(
     '--canbus',
     type=str,
     default='./data',
-    help='specify the root path of nuScenes canbus')
+    help='specify the root path of nuScenes canbus') # ./data/nuscenes
 parser.add_argument(
     '--version',
     type=str,
     default='v1.0',
     required=False,
-    help='specify the dataset version, no need for kitti')
+    help='specify the dataset version, no need for kitti') # v1.0
 parser.add_argument(
     '--max-sweeps',
     type=int,
     default=10,
     required=False,
-    help='specify sweeps of lidar per example')
+    help='specify sweeps of lidar per example') # ./data/nuscenes
 parser.add_argument(
     '--out-dir',
     type=str,
     default='./data/kitti',
     required='False',
     help='name of info pkl')
-parser.add_argument('--extra-tag', type=str, default='kitti')
+parser.add_argument('--extra-tag', type=str, default='kitti') # nuscenes
 parser.add_argument(
     '--workers', type=int, default=4, help='number of threads to be used')
 args = parser.parse_args()
