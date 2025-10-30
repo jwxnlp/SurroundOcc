@@ -274,6 +274,7 @@ class OccHead(nn.Module):
                 loss_dict['loss_occ_{}'.format(i)] = loss_occ_i
     
         else:
+            # list of 4 torch.Tensor with shape [B, n_cls, y, x, z], [B, n_cls, H, W, Z]
             pred = preds_dicts['occ_preds']
             
             criterion = nn.CrossEntropyLoss(
