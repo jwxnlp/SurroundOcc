@@ -655,7 +655,7 @@ def process(proc_ordinal, gpu_id, args, config, invs_yaml, moment_ids, moment2gt
             X, Y, Z = np.meshgrid(x, y, z, indexing='ij')
             # [gt_.shape[0], gt_.shape[1], gt_.shape[2], 3]
             vv = np.stack([X, Y, Z], axis=-1)
-            fov_voxels = vv[gt_ > 0]
+            fov_voxels = vv[gt_ > 0] # why not use np.where((voxel > 0)) to get indices
             # fov_voxels[:, :3] = (fov_voxels[:, :3] + 0.5) * voxel_size
             fov_voxels[:, 0] = (fov_voxels[:, 0] + 0.5) * voxel_size[0]
             fov_voxels[:, 1] = (fov_voxels[:, 1] + 0.5) * voxel_size[1]

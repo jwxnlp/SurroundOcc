@@ -16,7 +16,7 @@ labels:
   14: 'static.ground'
   15: 'static.other'
 labels_occ:
-  0: 'noise'
+  0: 'noise' # is mapped into 255 in LoadOccupancy which is ignored in computing multi-class CE loss
   1: 'vehicle'
   2: 'ground'
   3: 'other'
