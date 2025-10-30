@@ -155,7 +155,7 @@ data = dict(
              modality=input_modality),
     test=dict(type=dataset_type,
               data_root=data_root,
-              ann_file='data/inference_infos.pkl',
+              ann_file='data/infos_inference.pkl',
               pipeline=test_pipeline,
               occ_size=occ_size,
               pc_range=point_cloud_range,
