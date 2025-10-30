@@ -28,6 +28,7 @@ def parse_args():
 def process(proc_ordinal, args, moment_ids):
     """"""
     for moment_id in tqdm.tqdm(moment_ids):
+        print("--- process moment: {}".format(moment_id))
         save_moment_dir = os.path.join(args.save_dir, moment_id)
         # dense pose file
         dense_path_json_path = os.path.join(
@@ -48,27 +49,12 @@ def process(proc_ordinal, args, moment_ids):
             --exclude-prefix=config \
             --output-dir={} \
             moments {}".format(save_moment_dir, moment_id)
-        print(cmd)
         
         state = os.system(cmd)
         if state != 0:
-            print("ERROR: [ {} ]: Not Finished!".format(moment_id))
+            print("ERROR: [ {} ]: Not Finished!".format(cmd))
             shutil.rmtree(save_moment_dir)
         
-        # process dense pose file
-        #--------------------------------------------
-        # save_moment_dir_tmp = save_moment_dir + "_tmp"
-        # os.makedirs(save_moment_dir_tmp)
-        
-        # shutil.copy(
-        #     os.path.join(save_moment_dir, "parsed", "localization_result.json"),
-        #     save_moment_dir_tmp)
-        # shutil.rmtree(save_moment_dir)
-        # os.rename(save_moment_dir_tmp, save_moment_dir)
-        
-        
-        
-        # break
     return
 
 
@@ -77,8 +63,14 @@ def main(args):
     # parse moment ids
     #------------------------------------------
     gt_list_file_path = os.path.join(args.gt_data_dir, "mmts_hasAll.list")
+    moment_ids = []
     with open(gt_list_file_path) as f:
-        moment_ids = f.read().strip().split("\n") # 3435 moments
+        for line in f: # 3435 moments
+            moment_id = line.strip()
+            if len(moment_id) != 36 or moment_id.count('-') != 4:
+                print("ERROR: [ {} ]: Wrong Moment ID Format!".format(moment_id))
+                continue
+            moment_ids.append(moment_id)
     moment_ids = sorted(moment_ids)
     print("--- number of moment ids: {}".format(len(moment_ids)))
     print(moment_ids[:5])

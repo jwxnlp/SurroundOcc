@@ -17,7 +17,7 @@ def parse_args():
     )
     # multi_processing
     parser.add_argument(
-        "--n_proc", type=int, default=48, help="number of processing"
+        "--n_proc", type=int, default=1, help="number of processing"
     )
     return parser.parse_args()
 
@@ -30,8 +30,8 @@ def process(proc_ordinal, args, moment_ids):
             args.chariot_dir, moment_id, 
             "parsed", "localization_result.json")
         if not os.path.exists(dense_pose_json_path):
-            print("ERROR: [ {} ]: chariot not download!".format(dense_pose_json_path))
-            continue
+            raise Exception("ERROR: [ {} ]: chariot not download!".format(dense_pose_json_path))
+        # copy dense pose file from chariot_dir to raw_data_dir
         raw_moment_dir = os.path.join(args.raw_data_dir, moment_id)
         if not os.path.exists(os.path.join(raw_moment_dir, "localization_result.json")):
             shutil.copy(dense_pose_json_path, raw_moment_dir)
@@ -40,8 +40,8 @@ def process(proc_ordinal, args, moment_ids):
             args.chariot_dir, moment_id, 
             "calibration", "sensor_factory_calibration.yaml")
         if not os.path.exists(calib_yaml_path):
-            print("ERROR: [ {} ]: chariot not download!".format(calib_yaml_path))
-            continue
+            raise Exception("ERROR: [ {} ]: chariot not download!".format(calib_yaml_path))
+        # copy
         if not os.path.exists(os.path.join(raw_moment_dir, "sensor_factory_calibration_slam.yaml")):
             shutil.copy(calib_yaml_path, 
                 os.path.join(raw_moment_dir, "sensor_factory_calibration_slam.yaml"))

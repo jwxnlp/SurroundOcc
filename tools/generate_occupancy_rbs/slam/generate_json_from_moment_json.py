@@ -30,11 +30,19 @@ def parse_args():
 
     # multi_processing
     parser.add_argument(
-        "--n_proc", type=int, default=32, help="number of processing"
+        "--n_proc", type=int, default=12, help="number of processing"
     )
     return parser.parse_args()
 
 #+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
+def check_nan(x):
+    """"""
+    if isinstance(x, str):
+        return x
+    else:
+        return 'NaN' if np.isnan(x) else x
+
+
 def process(proc_ordinal, args, moment_ids, template):
     """"""
     # process template
@@ -73,19 +81,19 @@ def process(proc_ordinal, args, moment_ids, template):
             for object_gt in gt["labels"]:
                 gt_object_dict = copy.deepcopy(gt_object_template)
 
-                gt_object_dict["trackId"] = object_gt["track_id"]
-                gt_object_dict["category"] = object_gt["category"]
-                gt_object_dict["bbox3d"]["extension"]["x"] = object_gt["ext_x"]
-                gt_object_dict["bbox3d"]["extension"]["y"] = object_gt['ext_y']
-                gt_object_dict["bbox3d"]["extension"]["z"] = object_gt['ext_z']
-                gt_object_dict["bbox3d"]["pose"]["translation"]["x"] = object_gt["cx"]
-                gt_object_dict["bbox3d"]["pose"]["translation"]["y"] = object_gt["cy"]
-                gt_object_dict["bbox3d"]["pose"]["translation"]["z"] = object_gt["cz"]
-                gt_object_dict["bbox3d"]["pose"]["rotationEuler"]["z"] = object_gt["yaw"]
+                gt_object_dict["trackId"] =  check_nan(object_gt["track_id"])
+                gt_object_dict["category"] =  check_nan(object_gt["category"])
+                gt_object_dict["bbox3d"]["extension"]["x"] =  check_nan(object_gt["ext_x"])
+                gt_object_dict["bbox3d"]["extension"]["y"] =  check_nan(object_gt['ext_y'])
+                gt_object_dict["bbox3d"]["extension"]["z"] =  check_nan(object_gt['ext_z'])
+                gt_object_dict["bbox3d"]["pose"]["translation"]["x"] =  check_nan(object_gt["cx"])
+                gt_object_dict["bbox3d"]["pose"]["translation"]["y"] =  check_nan(object_gt["cy"])
+                gt_object_dict["bbox3d"]["pose"]["translation"]["z"] =  check_nan(object_gt["cz"])
+                gt_object_dict["bbox3d"]["pose"]["rotationEuler"]["z"] =  check_nan(object_gt["yaw"])
 
-                gt_object_dict["motion"]["velocity"]["x"] = object_gt["velocity"][0]
-                gt_object_dict["motion"]["velocity"]["y"] = object_gt["velocity"][1]
-                gt_object_dict["motion"]["velocity"]["z"] = object_gt["velocity"][2]
+                gt_object_dict["motion"]["velocity"]["x"] =  check_nan(object_gt["velocity"][0])
+                gt_object_dict["motion"]["velocity"]["y"] =  check_nan(object_gt["velocity"][1])
+                gt_object_dict["motion"]["velocity"]["z"] =  check_nan(object_gt["velocity"][2])
 
                 gt_object_dict["initTimestamp"] = datetime.fromtimestamp(int(timestamp) / 1e9).strftime("%Y-%m-%dT%H:%M:%S.%fZ")
 
@@ -103,8 +111,11 @@ def main(args):
     # parse moment ids
     #------------------------------------------
     gt_list_file_path = os.path.join(args.gt_data_dir, "mmts_hasAll.list")
+    moment_ids = []
     with open(gt_list_file_path) as f:
-        moment_ids = f.read().strip().split("\n") # 3435 moments
+        for line in f: # 3435 moments
+            moment_id = line.strip()
+            moment_ids.append(moment_id)
     moment_ids = sorted(moment_ids)
     print("--- number of moment ids: {}".format(len(moment_ids)))
     print(moment_ids[:5])
