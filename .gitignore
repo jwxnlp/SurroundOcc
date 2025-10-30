@@ -1,0 +1,8 @@
+__pycache__/
+*.py[cod]
+
+/data
+/ckpts
+/work_dirs
+/visual_dir
+/extensions
