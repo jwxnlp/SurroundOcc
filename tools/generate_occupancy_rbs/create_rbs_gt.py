@@ -140,6 +140,7 @@ def main(args):
                 continue
             if moment_id in occ_moment_ids:
                 moment_ids.append(moment_id)
+    moment_ids = sorted(moment_ids)
     print("--- number of moment ids in split {}: {}".format(args.split, len(moment_ids)))
 
     infos = []
