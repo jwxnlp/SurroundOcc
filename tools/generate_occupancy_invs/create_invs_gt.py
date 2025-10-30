@@ -20,10 +20,10 @@ def parse_args():
     )
     
     parser.add_argument(
-        "--occ_dir", type=str, default=r"/mnt/luci-nas/jiangwei/workspace/SurroundOcc/data/invs_occ_v0.0.3_BEV/invs_occ_val", help=""
+        "--occ_dir", type=str, default=r"/mnt/luci-nas/jiangwei/workspace/SurroundOcc/data/invs_occ_v0.0.4/invs_occ_train", help=""
     )
     parser.add_argument(
-        "--split", type=str, default="val", help=""
+        "--split", type=str, default="train", help=""
     )
 
     # slam feature
@@ -191,19 +191,23 @@ def main(args):
 
             cam_types = [
                 'obstacle',
-                # 'narrow',
+                'narrow',
                 # 'left-fisheye',
                 # 'right-fisheye',
                 # 'spherical-left-backward',
                 # 'spherical-right-backward',
-                # 'wide' # corresponding image is not download or not exist?
+                # 'wide', # corresponding image is not download or not exist?
             ]
             params_txt_path = os.path.join(moment_dir, "params.txt")
             cam_calib_infos = read_calib(params_txt_path, cam_types)
+            valid_cam_suite = True
             for cam_type in cam_types:
                 # path to camera's image
-                data_path = os.path.join(moment_dir,
-                    metas[lidar_timestamp]["camera_{}".format(cam_type)])
+                sub_data_path = metas[lidar_timestamp]["camera_{}".format(cam_type)]
+                if sub_data_path == "-1":
+                    valid_cam_suite = False
+                    break
+                data_path = os.path.join(moment_dir, sub_data_path)
                 #-------------------------------------------------------------------
                 cam_info = {
                     'data_path': data_path,
@@ -227,7 +231,9 @@ def main(args):
 
 
                 info['cams'].update({cam_type: cam_info})
-
+            if not valid_cam_suite:
+                print("INFO: [ {} ]: Not Valid Camera Suite!".format(occ_path))
+                continue
             infos.append(info)
             # break
 
