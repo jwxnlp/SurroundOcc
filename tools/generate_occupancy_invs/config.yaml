@@ -6,4 +6,4 @@
 'max_nn': 20
 'pc_range':  [0, -24, -4, 200, 24, 4] # [xmin, ymin, zmin, xmax, ymax, zmax]
 'occ_size':  [400, 96, 16]
-'self_range': [3.0, 3.0, 3.0]
+'self_range': [6.0, 4.0, 6.0]

@@ -222,14 +222,14 @@ def _fill_trainval_infos(nusc,
             'next': sample['next'],
             'can_bus': can_bus,
             'frame_idx': frame_idx,  # temporal related info
-            #-------------------------------------------------------
+            #+++++++++++++++++++++++++++++++++++++++++++++++++
             'sweeps': [],
             'cams': dict(),
             'scene_token': sample['scene_token'],  # temporal related info
-            'lidar2ego_translation': cs_record['translation'],
+            'lidar2ego_translation': cs_record['translation'], # quat, w,x,y,z format, Quaternion
             'lidar2ego_rotation': cs_record['rotation'],
             'ego2global_translation': pose_record['translation'],
-            'ego2global_rotation': pose_record['rotation'],
+            'ego2global_rotation': pose_record['rotation'],  # quat, w,x,y,z format, Quaternion
             'timestamp': sample['timestamp'],
             'lidar_token': lidar_token,
         }
@@ -238,7 +238,9 @@ def _fill_trainval_infos(nusc,
             frame_idx = 0
         else:
             frame_idx += 1
-
+        
+        # fill cams key
+        #---------------------------------------------------------------
         l2e_r = info['lidar2ego_rotation']
         l2e_t = info['lidar2ego_translation']
         e2g_r = info['ego2global_rotation']
@@ -247,7 +249,7 @@ def _fill_trainval_infos(nusc,
         e2g_r_mat = Quaternion(e2g_r).rotation_matrix
 
         # obtain 6 image's information per frame
-        camera_types = [
+        camera_types = [ # sensor's channel
             'CAM_FRONT',
             'CAM_FRONT_RIGHT',
             'CAM_FRONT_LEFT',
@@ -263,6 +265,8 @@ def _fill_trainval_infos(nusc,
             cam_info.update(cam_intrinsic=cam_intrinsic)
             info['cams'].update({cam: cam_info})
 
+        # fill sweeps key
+        #---------------------------------------------------------------------
         # obtain sweeps for a single key-frame
         sd_rec = nusc.get('sample_data', sample['data']['LIDAR_TOP'])
         sweeps = []
@@ -275,7 +279,9 @@ def _fill_trainval_infos(nusc,
             else:
                 break
         info['sweeps'] = sweeps
+
         # obtain annotation
+        #---------------------------------------------------------------------
         if not test:
             annotations = [
                 nusc.get('sample_annotation', token)
@@ -361,9 +367,9 @@ def obtain_sensor2top(nusc,
         'type': sensor_type,
         'sample_data_token': sd_rec['token'],
         'sensor2ego_translation': cs_record['translation'],
-        'sensor2ego_rotation': cs_record['rotation'],
+        'sensor2ego_rotation': cs_record['rotation'], # quat, w,x,y,z format, Quaternion
         'ego2global_translation': pose_record['translation'],
-        'ego2global_rotation': pose_record['rotation'],
+        'ego2global_rotation': pose_record['rotation'], # quat, w,x,y,z format, Quaternion
         'timestamp': sd_rec['timestamp']
     }
 
@@ -373,7 +379,7 @@ def obtain_sensor2top(nusc,
     e2g_t_s = sweep['ego2global_translation']
 
     # obtain the RT from sensor to Top LiDAR
-    # sweep->ego->global->ego'->lidar
+    # sensor->ego_s->global->ego->lidar
     l2e_r_s_mat = Quaternion(l2e_r_s).rotation_matrix
     e2g_r_s_mat = Quaternion(e2g_r_s).rotation_matrix
     R = (l2e_r_s_mat.T @ e2g_r_s_mat.T) @ (

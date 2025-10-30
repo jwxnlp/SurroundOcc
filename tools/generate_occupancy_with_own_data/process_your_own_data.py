@@ -351,6 +351,8 @@ if __name__ == '__main__':
         pcd_np = np.floor(pcd_np).astype(np.int) # max integer <= x
 
         voxel = np.zeros(occ_size)
+        # too rough!
+        #############################################################
         voxel[pcd_np[:, 0], pcd_np[:, 1], pcd_np[:, 2]] = 1 # background and foregroud
 
         ################## convert voxel coordinates to LiDAR system  ##############
@@ -379,8 +381,9 @@ if __name__ == '__main__':
 
             ################## Nearest Neighbor to assign semantics ##############
             # if 3d surface reconstruction is used , then fov_voxels are dense
+            # dense mean dense occupancy
             dense_voxels = fov_voxels # [N, 3], fov_voxels have been converted to Lidar system
-            sparse_voxels_semantic = scene_semantic_points # [M, 4]
+            sparse_voxels_semantic = scene_semantic_points # [M, 4], reduce compution complexity if turned center point of voxel
 
             x = torch.from_numpy(dense_voxels).cuda().unsqueeze(0).float() # [1, N, 3]
             y = torch.from_numpy(sparse_voxels_semantic[:,:3]).cuda().unsqueeze(0).float() # [1, M, 3]

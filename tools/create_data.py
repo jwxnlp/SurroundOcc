@@ -70,7 +70,7 @@ def nuscenes_data_prep(root_path,
         out_dir (str): Output directory of the groundtruth database info.
         max_sweeps (int): Number of input consecutive frames. Default: 10
     """
-    nuscenes_converter.create_nuscenes_infos(
+    nuscenes_converter.create_nuscenes_infos( # only not used dataset_name param
         root_path, out_dir, can_bus_root_path, info_prefix, version=version, max_sweeps=max_sweeps)
 
     if version == 'v1.0-test':
@@ -217,13 +217,13 @@ parser.add_argument(
     type=int,
     default=10,
     required=False,
-    help='specify sweeps of lidar per example') # ./data/nuscenes
+    help='specify sweeps of lidar per example')
 parser.add_argument(
     '--out-dir',
     type=str,
     default='./data/kitti',
     required='False',
-    help='name of info pkl')
+    help='name of info pkl') # ./data/nuscenes
 parser.add_argument('--extra-tag', type=str, default='kitti') # nuscenes
 parser.add_argument(
     '--workers', type=int, default=4, help='number of threads to be used')

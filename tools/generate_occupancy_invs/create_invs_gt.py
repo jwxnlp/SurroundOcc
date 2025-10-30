@@ -11,7 +11,7 @@ import multiprocessing
 def parse_args():
     """"""
     parser = argparse.ArgumentParser(
-        description="Refine and Project Lidar GTs of Lane",
+        description="Collect GT INFOs for the whole Invs Occupancy Dataset",
         formatter_class=argparse.ArgumentDefaultsHelpFormatter
     )
     #----------------------------------------------------------------------------------------------------------------------------
@@ -20,10 +20,10 @@ def parse_args():
     )
     
     parser.add_argument(
-        "--occ_dir", type=str, default=r"/mnt/luci-nas/jiangwei/workspace/SurroundOcc/data/invs_occ_val", help=""
+        "--occ_dir", type=str, default=r"/mnt/luci-nas/jiangwei/workspace/SurroundOcc/data/invs_occ_train", help=""
     )
     parser.add_argument(
-        "--split", type=str, default="val", help=""
+        "--split", type=str, default="train", help=""
     )
 
     #------------------------------------------------
@@ -43,12 +43,15 @@ def get_l2c_matrix(line_content):
                          float(line_content[6]), float(line_content[7])])
     translation = np.array([float(line_content[1]), float(line_content[2]),
                             float(line_content[3])])
+    # x,y,z,w format
     rotation_mat = R.from_quat(rotation).as_matrix()
     # extrinsic = np.eye(4) # homogeneous representation
     # extrinsic[0:3, 0:3] = rotation_mat.T
     # extrinsic[3, 0:3] = translation
     # l2c = np.linalg.inv(extrinsic)
-    return rotation_mat, translation
+    rotation_quat_wxyz = np.array([float(line_content[7]), float(line_content[4]), float(line_content[5]),
+                         float(line_content[6])])
+    return rotation_mat, rotation_quat_wxyz, translation
 
 
 def get_k_matrix(line_content):
@@ -82,8 +85,9 @@ def read_calib(calib_path, cam_types):
                     cam_type = line_content[0].split("_")[1]
                     # print(cam_type)
                     if cam_type in cam_types:
-                        rotation, translation = get_l2c_matrix(line_content)
-                        cam_calib_infos[cam_type]["c2l_rotation"] = rotation
+                        rotation_mat, rotation_quat_wxyz, translation = get_l2c_matrix(line_content)
+                        cam_calib_infos[cam_type]["c2l_rotation"] = rotation_mat # 3x3 numpy.array
+                        cam_calib_infos[cam_type]["c2l_quat_wxyz"] = rotation_quat_wxyz
                         cam_calib_infos[cam_type]["c2l_translation"] = translation
                 elif line_content[0].endswith("_D:"):
                     cam_type = line_content[0].split("_")[0]
@@ -121,9 +125,11 @@ def main(args):
 
         # print("--- moment id: {}".format(moment_id))
         
-        num_pcd_files = glob.glob(os.path.join(moment_dir, "lidar_points", "*.pcd"))
+        # num_pcd_files = glob.glob(os.path.join(moment_dir, "lidar_points", "*.pcd"))
         # print("--- number of all frames: {}".format(len(num_pcd_files)))
 
+        # load meta info dict
+        #---------------------------------------------------------
         meta_path = os.path.join(moment_dir, "meta.json")
         with open(meta_path) as f:
             meta = json.load(f)
@@ -132,13 +138,12 @@ def main(args):
             metas[frame_meta['lidar_timestamp']] = frame_meta
         # print("--- number of frame metas: {}".format(len(metas)))
 
-        # print(metas.keys())
-
+        #-------------------------------------------------------------
         occ_moment_dir = os.path.join(args.occ_dir, moment_id)
-
-        occ_paths = glob.glob(os.path.join(occ_moment_dir, "*.semantic.npy"))
-        assert len(occ_paths) == 1, \
-            "ERROR: [ {} ]: Not Only One occ .semantic.npy File!".format(occ_moment_dir)
+        occ_paths = glob.glob(os.path.join(occ_moment_dir, "*semantic.npy"))
+        if len(occ_paths) == 0:
+            print("INFO: [ {} ]: No OGM GT FIles".format(occ_moment_dir))
+            continue
         occ_paths = sorted(occ_paths, 
             key=lambda occ_path: float(os.path.basename(occ_path).split("-")[0]))
         for occ_path in occ_paths:
@@ -159,13 +164,13 @@ def main(args):
 
             info = {
                 "lidar_path": lidar_path,
-                "occ_path": occ_path[:-4],
+                "occ_path": occ_path[:-4], # remove suffix(.npy)
                 #--------------------------------------------
                 'cams': dict(),
                 'lidar2ego_translation': [0., 0., 0.],
-                'lidar2ego_rotation': [1., 0., 0., 0.],
+                'lidar2ego_rotation': [1., 0., 0., 0.], # w,x,y,z format, not corrresponds to the following
                 'ego2global_translation': [pose[2], pose[3], pose[4]],
-                'ego2global_rotation': [pose[5], pose[6], pose[7], pose[8]],
+                'ego2global_rotation': [pose[8], pose[5], pose[6], pose[7]], # w,x,y,z format
                 "timestamp": lidar_timestamp,
                 
             }
@@ -182,6 +187,7 @@ def main(args):
             params_txt_path = os.path.join(moment_dir, "params.txt")
             cam_calib_infos = read_calib(params_txt_path, cam_types)
             for cam_type in cam_types:
+                # path to camera's image
                 data_path = os.path.join(moment_dir,
                     metas[lidar_timestamp]["camera_{}".format(cam_type)])
                 #-------------------------------------------------------------------
@@ -189,17 +195,17 @@ def main(args):
                     'data_path': data_path,
                     'type': cam_type,
                     
-                    'sensor2ego_translation': cam_calib_infos[cam_type]["c2l_translation"],
-                    'sensor2ego_rotation': cam_calib_infos[cam_type]["c2l_rotation"],
+                    'sensor2ego_translation': cam_calib_infos[cam_type]["c2l_translation"].tolist(), # (3,) numpy.array
+                    'sensor2ego_rotation': cam_calib_infos[cam_type]["c2l_quat_wxyz"].tolist(), # w,x,y,z format
                     'ego2global_translation': [pose[2], pose[3], pose[4]],
-                    'ego2global_rotation': [pose[5], pose[6], pose[7], pose[8]],
-                    'timestamp': lidar_timestamp,
+                    'ego2global_rotation': [pose[8], pose[5], pose[6], pose[7]], # w,x,y,z format
+                    'timestamp': lidar_timestamp, # why not use timestamp of camera
 
-                    'sensor2lidar_rotation': cam_calib_infos[cam_type]["c2l_rotation"],
-                    'sensor2lidar_translation': cam_calib_infos[cam_type]["c2l_translation"],
+                    'sensor2lidar_rotation': cam_calib_infos[cam_type]["c2l_rotation"], # (3, 3) numpy.array
+                    'sensor2lidar_translation': cam_calib_infos[cam_type]["c2l_translation"], # (3,) numpy.array
 
-                    'cam_intrinsic': cam_calib_infos[cam_type]["intrinsic"],
-                    'cam_distortion': cam_calib_infos[cam_type]["distortion"],
+                    'cam_intrinsic': cam_calib_infos[cam_type]["intrinsic"], # (3, 3) numpy.array
+                    'cam_distortion': cam_calib_infos[cam_type]["distortion"], # (5,) numpy.array
                 }
                 # print(cam_info['sensor2lidar_rotation'])
                 # print(cam_info['sensor2lidar_translation'])
@@ -222,7 +228,7 @@ def main(args):
         os.remove(info_pkl_path)
     data = dict(
         infos = infos,
-        metadata = dict(version="v0.1-{}".format(args.split))
+        metadata = dict(version="v0.0.2-{}".format(args.split))
     )
     with open(info_pkl_path, "wb") as f:
         pickle.dump(data, f)

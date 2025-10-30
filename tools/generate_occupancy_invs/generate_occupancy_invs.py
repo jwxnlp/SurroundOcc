@@ -57,7 +57,7 @@ def parse_args():
 
     # multi_processing
     parser.add_argument(
-        "--n_proc", type=int, default=16, help="number of processing"
+        "--n_proc", type=int, default=32, help="number of processing"
     )
     parser.add_argument(
         "--gpu_ids", type=str, default="0,1,2,3,4,5,6,7", help="GPU ids"
@@ -117,10 +117,6 @@ def collect_frame_info(gt, moment_dir, metas, invs_yaml):
         len(gt['gt_boxes']) != len(gt['gt_track_ids']):
         return None, None, None, None
 
-    # print("+" * 70)
-    # print( gt['gt_names'])
-    # print(invs_yaml)
-    # exit(-1)
     learning_map = invs_yaml['learning_map']
     gt_cls_ids = []
     valid_indices = []
@@ -140,8 +136,6 @@ def collect_frame_info(gt, moment_dir, metas, invs_yaml):
 
     bboxes_gt = gt['gt_boxes'].copy()
 
-    # gt_cls_ids = [cls_id_map[name] for name in gt['gt_names']]
-    # print("--- cls id: {}".format(gt_cls_ids))
     gt_cls_ids = np.array(gt_cls_ids, dtype=bboxes_gt.dtype).reshape((-1, 1))
     gt_cls_ids = np.vectorize(learning_map.__getitem__)(gt_cls_ids) # nice usage
 
@@ -155,15 +149,24 @@ def collect_frame_info(gt, moment_dir, metas, invs_yaml):
         os.path.basename(gt['lidar_path']))) # [N, 4]
     pc[:,3] = invs_yaml['labels_occ_reverse']['other']
     
+    # just for visualization
+    ################################################################
     # [1, N, M] <-- [1, N, 3], [1, M, 7]
+    # x,y,z --> x,y,z-z_dim/2, buttom center
+    ##################################################################
     bboxes_gt[:, 2] -= bboxes_gt[:, 5] / 2
+    # bboxes_gt[:, 3] *= 2.0
+    # bboxes_gt[:, 4] *= 1.5
+    # bboxes_gt[:, 5] *= 1.1
+    ########################################
     points_in_boxes = points_in_boxes_cpu(
         torch.from_numpy(pc[:, :3][np.newaxis, :, :]),
         torch.from_numpy(bboxes_gt[:, :7][np.newaxis, :, :])).numpy()
-    # [N, M]
+    # [N, M] <-- [1, M]
     semantic_tile = np.tile(bboxes_gt[:, -2][np.newaxis, :], (len(pc), 1))
     semantic = np.sum(
         points_in_boxes[0] * semantic_tile, axis=1)
+    ############################################################################
 
     # fit ground
     # inrange_dynamic_pc = inrange_pc[inrange_pc[:,3]!=0]
@@ -175,10 +178,10 @@ def collect_frame_info(gt, moment_dir, metas, invs_yaml):
         distance_threshold=0.5, ransac_n=3, num_iterations=100)
     pc[np.array(index_plane), 3] = invs_yaml['labels_occ_reverse']['ground']
     # pc_semantic = np.vstack((inrange_static_pc, inrange_dynamic_pc, outrange_pc))
-    pc[semantic!=0,3] = semantic[semantic!=0]
+    pc[semantic!=0,3] = semantic[semantic!=0] # 0 not mean noise
     pc_semantic = pc
     
-    # pose
+    # pose: vcs --> wcs
     #----------------------------------------------------------------------------------------
     if timestamp in metas:
         pose_path = os.path.join(moment_dir, metas[timestamp]['pose'])
@@ -190,35 +193,49 @@ def collect_frame_info(gt, moment_dir, metas, invs_yaml):
         #     'timestamp': timestamp, 
         #     'rotation': [pose[5], -pose[6], -pose[7], -pose[8]], 
         #     'translation': [-pose[2], -pose[3], -pose[4]]}
+        # vcs --> wcs
         lidar_ego_pose = {
             'timestamp': timestamp, 
-            'rotation': [pose[5], pose[6], pose[7], pose[8]], 
-            'translation': [pose[2], pose[3], pose[4]]}
+            'rotation': [pose[8], pose[5], pose[6], pose[7]], 
+            'translation': [pose[2], pose[3], pose[4]]
+        }
     else:
         print("INFO: Not Found timestamp: {} in moment: {}".format(timestamp, moment_id))
         return None, None, None, None
+    
+    # print("--- ", os.path.basename(gt['lidar_path']))
+    # print("--- ", metas[timestamp]["pose"])
 
-    # calib
+    # print("--- rotation: ", [pose[5], pose[6], pose[7], pose[8]])
+    # print("--- translation: ", [pose[2], pose[3], pose[4]])
+
+    # calib: scs --> vcs
     #--------------------------------------------------------------------
     lidar_calibrated_sensor = {
         'timestamp': timestamp,
         'translation': [0., 0., 0.], 
         'rotation': [1., 0., 0., 0.], 
-        'camera_intrinsic': []}
+        'camera_intrinsic': []
+    }
     return bboxes_gt, pc_semantic, lidar_ego_pose, lidar_calibrated_sensor
+
 
 def collect_moment_info(gts, moment_dir, metas, config, invs_yaml, occ_moment_dir):
     """"""
     dict_list = []
-    for i, gt in enumerate(gts):
+    valid_num = 0
+    valid_gts = []
+    for gt in gts:
         # process gt
         bboxes_gt, pc_semantic, lidar_ego_pose, lidar_calibrated_sensor = \
             collect_frame_info(gt, moment_dir, metas, invs_yaml)
         
         if bboxes_gt is None:
-            raise Exception("ERROR: [ {} | {}]: Parsed None!".format(moment_dir, gt['lidar_path']))
+            print("ERROR: [ {} | {}]: Parsed None!".format(
+                moment_dir, gt['lidar_path']))
+            continue
 
-        if i == 0:
+        if valid_num == 0:
             lidar_ego_pose0 = copy.deepcopy(lidar_ego_pose)
             lidar_calibrated_sensor0 = copy.deepcopy(lidar_calibrated_sensor)
 
@@ -269,15 +286,18 @@ def collect_moment_info(gts, moment_dir, metas, config, invs_yaml, occ_moment_di
             "converted_object_category": object_category,
             "pc_file_name": gt['lidar_path']}
         dict_list.append(lidar_dict)
+        valid_gts.append(gt)
 
-        # # save pc_seman
-        # np.save(os.path.join(occ_moment_dir, "pc_seman", "pc_seman_{}.npy".format(i)),
-        #     pc_semantic)
+        # save pc with semantic
+        pc_file_name = os.path.basename(gt['lidar_path'])
         pc_save_path = os.path.join(
-            occ_moment_dir, os.path.basename(lidar_dict["pc_file_name"]))
-        np.save('{}.ori.npy'.format(pc_save_path), pc_semantic)       
-        # # write_pcd(r"./0.pcd", pc_semantic)
-    return dict_list, lidar_ego_pose0, lidar_calibrated_sensor0
+            occ_moment_dir, "{}.npy".format(pc_file_name[:-4]))
+        np.save(pc_save_path, pc_semantic)
+
+        valid_num += 1   
+    assert len(dict_list) == len(valid_gts) == valid_num, \
+        "EEROR: [ {} ]: Number of Collected Infos is Not RIght!".format(moment_dir)
+    return dict_list, valid_gts, lidar_ego_pose0, lidar_calibrated_sensor0
 
 
 #+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
@@ -361,39 +381,45 @@ def lidar_to_world_to_lidar(pc,
     cam_calibrated_sensor, cam_ego_pose):
     """"""
     pc = LidarPointCloud(pc.T)
-    # pc.rotate(Quaternion(lidar_calibrated_sensor['rotation']).rotation_matrix)
-    # pc.translate(np.array(lidar_calibrated_sensor['translation']))
+    pc.rotate(Quaternion(lidar_calibrated_sensor['rotation']).rotation_matrix) # w, x, y, z format
+    pc.translate(np.array(lidar_calibrated_sensor['translation']))
+    # print("scs-->vcs: ")
+    # print(Quaternion(lidar_calibrated_sensor['rotation']).rotation_matrix)
+    # print(np.array(lidar_calibrated_sensor['translation']))
+
 
     pc.rotate(Quaternion(lidar_ego_pose['rotation']).rotation_matrix)
     pc.translate(np.array(lidar_ego_pose['translation']))
+    # print("vcs-->wcs: ")
+    # print(Quaternion(lidar_ego_pose['rotation']).rotation_matrix)
+    # print(np.array(lidar_ego_pose['translation']))
 
     pc.translate(-np.array(cam_ego_pose['translation']))
     pc.rotate(Quaternion(cam_ego_pose['rotation']).rotation_matrix.T)
+    # print("wcs-->v0cs: ")
+    # print(Quaternion(cam_ego_pose['rotation']).rotation_matrix.T)
+    # print(np.dot(Quaternion(cam_ego_pose['rotation']).rotation_matrix.T,
+    #     -np.array(cam_ego_pose['translation'])))
 
-    # pc.translate(-np.array(cam_calibrated_sensor['translation']))
-    # pc.rotate(Quaternion(cam_calibrated_sensor['rotation']).rotation_matrix.T)
-
-    #------------------------------------------------------------------------------
-    # pc.translate(-np.array(lidar_calibrated_sensor['translation']))
-    # pc.rotate(Quaternion(lidar_calibrated_sensor['rotation']).rotation_matrix.T)
-    
-    # pc.translate(-np.array(lidar_ego_pose['translation']))
-    # pc.rotate(Quaternion(lidar_ego_pose['rotation']).rotation_matrix.T)
-
-    # pc.rotate(Quaternion(cam_ego_pose['rotation']).rotation_matrix)
-    # pc.translate(np.array(cam_ego_pose['translation']))
-
-    # pc.rotate(Quaternion(cam_calibrated_sensor['rotation']).rotation_matrix)
-    # pc.translate(np.array(cam_calibrated_sensor['translation']))
-
+    pc.translate(-np.array(cam_calibrated_sensor['translation']))
+    pc.rotate(Quaternion(cam_calibrated_sensor['rotation']).rotation_matrix.T)
+    # print("v0cs-->s0cs: ")
+    # print(Quaternion(cam_calibrated_sensor['rotation']).rotation_matrix.T)
+    # print(np.dot(Quaternion(cam_calibrated_sensor['rotation']).rotation_matrix.T,
+    #     -np.array(cam_calibrated_sensor['translation'])))
     return pc
 
 
 #+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
 def process(proc_ordinal, gpu_id, args, config, invs_yaml, moment_ids, moment2gts):
     """"""
-    # os.environ["CUDA_VISIBLE_DEVICES"] = ",".join(list(map(str, self.__gpu_ids)))
-    os.environ["CUDA_VISIBLE_DEVICES"] = str(gpu_id)
+    # os.environ["CUDA_VISIBLE_DEVICES"] = ",".join(list(map(str, [gpu_id])))
+    print("+" * 70)
+    print("--- gpu_id: ", gpu_id)
+    # print(os.environ["CUDA_VISIBLE_DEVICES"])
+    # device = torch.device('cuda:{}'.format(gpu_id))
+    torch.cuda.set_device(gpu_id)
+    # os.environ["CUDA_VISIBLE_DEVICES"] = str(gpu_id)
 
     # generate occupancy gts for every moment
     #------------------------------------------------------------------
@@ -405,6 +431,11 @@ def process(proc_ordinal, gpu_id, args, config, invs_yaml, moment_ids, moment2gt
     # bf0fddef-c74d-4779-9a3f-d751de14e64c/2d_3d_bounding_box/1670932171100204544.json
     # for moment_id, gts in moment2gts.items():
     for moment_id in tqdm.tqdm(moment_ids):
+        # if moment_id != "1a7ea4bc-4f8f-4d64-a020-4e4229110479":
+        #     continue
+
+        # load GTs
+        #------------------------------------------------------------
         gts = moment2gts[moment_id]
         moment_dir = os.path.join(args.raw_data_dir, moment_id)
 
@@ -413,6 +444,23 @@ def process(proc_ordinal, gpu_id, args, config, invs_yaml, moment_ids, moment2gt
         num_pcd_files = glob.glob(os.path.join(moment_dir, "lidar_points", "*.pcd"))
         print("--- number of all frames: {}".format(len(num_pcd_files)))
 
+        # initialize related dir
+        #------------------------------------------------------
+        # bbox calib pc pc_seman pose
+        occ_moment_dir = os.path.join(args.data_dir, moment_id)
+        if not os.path.exists(occ_moment_dir):
+            os.makedirs(occ_moment_dir)
+        else:
+            semantic_npy_paths = glob.glob(os.path.join(occ_moment_dir, "*_semantic.npy"))
+            if len(semantic_npy_paths) == 0:
+                shutil.rmtree(occ_moment_dir)
+                os.makedirs(occ_moment_dir)
+            else:
+                continue
+
+
+        # load Meta
+        #---------------------------------------------------------
         meta_path = os.path.join(moment_dir, "meta.json")
         with open(meta_path) as f:
             meta = json.load(f)
@@ -421,18 +469,11 @@ def process(proc_ordinal, gpu_id, args, config, invs_yaml, moment_ids, moment2gt
             metas[frame_meta['lidar_timestamp']] = frame_meta
         print("--- number of frame metas: {}".format(len(metas)))
         
-
-        # initialize related dir
-        #------------------------------------------------------
-        # bbox calib pc pc_seman pose
-        occ_moment_dir = os.path.join(args.data_dir, moment_id)
-        if os.path.exists(occ_moment_dir):
-            shutil.rmtree(occ_moment_dir)
-        os.makedirs(occ_moment_dir)
-        
         # collect LiDAR sequence
-        dict_list, lidar_ego_pose0, lidar_calibrated_sensor0 = collect_moment_info(
-            gts[:1], moment_dir, metas, config, invs_yaml, occ_moment_dir)
+        #-------------------------------------------------------------------------------
+        dict_list, valid_gts, lidar_ego_pose0, lidar_calibrated_sensor0 = collect_moment_info(
+            gts, moment_dir, metas, config, invs_yaml, occ_moment_dir)
+        gts = valid_gts
         
         # process infos across the whole moment
         #++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
@@ -441,8 +482,12 @@ def process(proc_ordinal, gpu_id, args, config, invs_yaml, moment_ids, moment2gt
         lidar_pc = np.concatenate(lidar_pc_list, axis=1).T # [N, 4]
 
         # pc_save_path = os.path.join(
-        #     occ_moment_dir, "{}_static_ego0_reverse.npy".format(moment_id))
+        #     occ_moment_dir, "{}_static_ego0.npy".format(moment_id))
         # np.save(pc_save_path, lidar_pc) 
+        # pc_save_path = os.path.join(
+        #     occ_moment_dir, "{}_static_ego0.pcd".format(moment_id))
+        # write_pcd(pc_save_path, lidar_pc)
+        # exit(-1)
 
         ################## concatenate all object segments (including non-key frames)  ########################
         object_token_zoo = []
@@ -455,8 +500,8 @@ def process(proc_ordinal, gpu_id, args, config, invs_yaml, moment_ids, moment2gt
                         object_semantic.append(lidar_dict['converted_object_category'][i])
                     else:
                         continue
-        # print("--- object_token_zoo: {}".format(object_token_zoo))
-        # exit(-1)
+        print("--- object_token_zoo: {}".format(object_token_zoo))
+        
         object_points_dict = {}
         for query_object_token in object_token_zoo:
             object_points_dict[query_object_token] = []
@@ -468,12 +513,12 @@ def process(proc_ordinal, gpu_id, args, config, invs_yaml, moment_ids, moment2gt
                             object_points = object_points[:,:3] - lidar_dict['gt_bbox_3d'][i][:3]
                             rots = lidar_dict['gt_bbox_3d'][i][6]
                             Rot = Rotation.from_euler('z', -rots, degrees=False)
-                            rotated_object_points = Rot.apply(object_points)
+                            rotated_object_points = Rot.apply(object_points) # object points [N, 3]
                             object_points_dict[query_object_token].append(rotated_object_points)
                     else:
                         continue
             object_points_dict[query_object_token] = np.concatenate(object_points_dict[query_object_token],
-                                                                    axis=0) # [N, 3]
+                                                             axis=0) # [N, 3]
 
         object_points_vertice = []
         for key in object_points_dict.keys():
@@ -485,12 +530,14 @@ def process(proc_ordinal, gpu_id, args, config, invs_yaml, moment_ids, moment2gt
         # generate occ
         #-------------------------------------------------------------
         i = 0
-        while int(i) < len(gts[:1]):  # Assuming the sequence does not have more than 10000 frames
+        # len(dict_list) may not equal to len(gts), 
+        # because some elements of gts is parsed as None
+        while int(i) < len(gts):  # Assuming the sequence does not have more than 10000 frames
             if i >= len(dict_list):
                 print('finish scene!')
                 break
             lidar_dict = dict_list[i]
-
+            pc_file_name = os.path.basename(lidar_dict["pc_file_name"])
             ################## convert the static scene to the target coordinate system ##############
             lidar_calibrated_sensor = lidar_dict['lidar_calibrated_sensor']
             lidar_ego_pose = lidar_dict['lidar_ego_pose']
@@ -504,8 +551,7 @@ def process(proc_ordinal, gpu_id, args, config, invs_yaml, moment_ids, moment2gt
             gt_bbox_3d = lidar_dict['gt_bbox_3d']
             locs = gt_bbox_3d[:,0:3]
             dims = gt_bbox_3d[:,3:6]
-            rots = gt_bbox_3d[:,6:7]
-            gt_bbox_3d[:, 2] += dims[:, 2] / 2.
+            rots = gt_bbox_3d[:,6:7] # [N, 1]
 
             ################## bbox placement ##############
             object_points_list = []
@@ -538,6 +584,10 @@ def process(proc_ordinal, gpu_id, args, config, invs_yaml, moment_ids, moment2gt
                 try:
                     temp = np.concatenate(object_semantic_list)
                     scene_semantic_points = np.concatenate([point_cloud_with_semantic, temp])
+
+                    # pc_save_path = os.path.join(
+                    #     occ_moment_dir, "{}_scene.npy".format(pc_file_name[:-4]))
+                    # np.save(pc_save_path, scene_semantic_points)
                 except:
                     scene_semantic_points = point_cloud_with_semantic
 
@@ -591,17 +641,18 @@ def process(proc_ordinal, gpu_id, args, config, invs_yaml, moment_ids, moment2gt
             fov_voxels[:, 1] += pc_range[1]
             fov_voxels[:, 2] += pc_range[2]        
 
-            occ_path = os.path.join(
-                occ_moment_dir, os.path.basename(lidar_dict["pc_file_name"]))
-            np.save('{}.npy'.format(occ_path), fov_voxels)
-
             if args.with_semantic:
                 ################## remain points with a spatial range  ##############
                 mask = (scene_semantic_points[:, 0] > pc_range[0]) & (scene_semantic_points[:, 0] < pc_range[3]) \
                 & (scene_semantic_points[:, 1] > pc_range[1]) & (scene_semantic_points[:, 1] < pc_range[4]) \
                 & (scene_semantic_points[:, 2] > pc_range[2]) & (scene_semantic_points[:, 2] < pc_range[5])
                 scene_semantic_points = scene_semantic_points[mask]
-
+                
+                if i == 0:
+                    pc_save_path = os.path.join(
+                            occ_moment_dir, "{}_scene_crop.npy".format(pc_file_name[:-4]))
+                    np.save(pc_save_path, scene_semantic_points)
+                
                 ################## Nearest Neighbor to assign semantics ##############
                 # if 3d surface reconstruction is used , then fov_voxels are dense
                 dense_voxels = fov_voxels # [N, 3], fov_voxels have been converted to Lidar system
@@ -623,7 +674,9 @@ def process(proc_ordinal, gpu_id, args, config, invs_yaml, moment_ids, moment2gt
                 pcd_np[:, 2] = (pcd_np[:, 2] - pc_range[2]) / voxel_size
                 dense_voxels_with_semantic = np.floor(pcd_np).astype(int)
 
-                np.save('{}.semantic.npy'.format(occ_path), dense_voxels_with_semantic)
+                pc_save_path = os.path.join(
+                    occ_moment_dir, "{}_semantic.npy".format(pc_file_name[:-4]))
+                np.save(pc_save_path, dense_voxels_with_semantic)
             
             i = i + 1
     return
