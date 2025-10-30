@@ -7,4 +7,4 @@ __pycache__/
 /ckpts
 /work_dirs
 /*visual_dir
-/extensions
+# /extensions
