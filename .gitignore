@@ -1,8 +1,10 @@
 __pycache__/
+.vscode/
+.vscode-root/
 *.py[cod]
 
 /data
 /ckpts
 /work_dirs
-/visual_dir
+/*visual_dir
 /extensions
