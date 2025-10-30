@@ -26,6 +26,15 @@ def parse_args():
         "--split", type=str, default="train", help=""
     )
 
+    # slam feature
+    #-----------------------------------------------------------
+    parser.add_argument(
+        "--raw_data_slam_dir", type=str, default=r"/mnt/luci-nas/jiangwei/workspace/SurroundOcc/data/raw_data_invs_slam", help=""
+    )
+    parser.add_argument(
+        "--slam", action='store_true', default=False, help=""
+    )
+
     #------------------------------------------------
     # multi_processing
     parser.add_argument(
@@ -154,9 +163,14 @@ def main(args):
             # print(metas[lidar_timestamp])
 
             lidar_path = os.path.join(
-                moment_dir, metas[lidar_timestamp]["lidar_points"])
-            
-            pose_path = os.path.join(moment_dir, metas[lidar_timestamp]['pose'])
+                moment_dir, metas[lidar_timestamp]["lidar_points"]) # not from lidar_points_slam
+            if args.slam:
+                pose_path = os.path.join(args.raw_data_slam_dir, moment_id, 
+                    "ego_pose_slam", os.path.basename(metas[lidar_timestamp]['pose']))
+            else:
+                pose_path = os.path.join(moment_dir, metas[lidar_timestamp]['pose'])
+            if not os.path.exists(pose_path):
+                raise Exception("ERROR: [ {} ]: Not Exist!".format(pose_path))
             with open(pose_path) as f:
                 line = f.read().strip('\n').split(' ')
             pose = [float(x) for x in line]
@@ -182,7 +196,7 @@ def main(args):
                 # 'right-fisheye',
                 # 'spherical-left-backward',
                 # 'spherical-right-backward',
-                # 'wide'
+                # 'wide' # corresponding image is not download or not exist?
             ]
             params_txt_path = os.path.join(moment_dir, "params.txt")
             cam_calib_infos = read_calib(params_txt_path, cam_types)
@@ -228,7 +242,7 @@ def main(args):
         os.remove(info_pkl_path)
     data = dict(
         infos = infos,
-        metadata = dict(version="v0.0.2-{}".format(args.split))
+        metadata = dict(version="v0.0.3-{}".format(args.split))
     )
     with open(info_pkl_path, "wb") as f:
         pickle.dump(data, f)
