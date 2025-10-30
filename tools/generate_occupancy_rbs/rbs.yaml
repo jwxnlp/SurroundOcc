@@ -7,13 +7,14 @@ labels:
   5: 'BUS'
   6: 'EMERGENCYVEHICLE'
   7: 'PEDESTRIAN'
-  8: 'TRAFFIC_CONE_BUCKET'
+  8: 'TRAFFIC_CONE_BUCKET' #
   9: 'BICYCLE'
   10: 'TRICYCLE'
-  11: 'ROAD_BARRIER'
+  11: 'ROAD_BARRIER' #
   12: 'ANIMAL'
-  13: 'static.ground'
-  14: 'static.other'
+  13: 'OBJECT_UNKNOWN'
+  14: 'static.ground'
+  15: 'static.other'
 labels_occ:
   0: 'noise'
   1: 'vehicle'
@@ -28,10 +29,9 @@ learning_map:
   5: 1
   6: 1
   7: 1
-  8: 1
   9: 1
   10: 1
-  11: 1
   12: 1
-  13: 2
-  14: 3
+  13: 3
+  14: 2 
+  15: 3

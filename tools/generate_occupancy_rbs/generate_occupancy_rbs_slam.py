@@ -56,10 +56,10 @@ def parse_args():
     # multi_processing
     #---------------------------------------------------------------------------------
     parser.add_argument(
-        "--n_proc", type=int, default=64, help="number of processing"
+        "--n_proc", type=int, default=1, help="number of processing"
     )
     parser.add_argument(
-        "--gpu_ids", type=str, default="0,1,2,3,4,5,6,7", help="GPU ids"
+        "--gpu_ids", type=str, default="0", help="GPU ids"
     )
     return parser.parse_args()
 
@@ -126,9 +126,10 @@ def parse_gt(object_gts):
 def collect_frame_info(gt, moment_dir, slam_moment_dir, metas, config, invs_yaml):
     """"""
     lidar_name = "{}-NOCOMP.pcd".format(gt["timestamp"])
+    lidar_path = os.path.join(moment_dir, 'lidar_points', lidar_name)
     slam_lidar_path = os.path.join(slam_moment_dir, 'lidar_points_slam', lidar_name)
     if not os.path.exists(slam_lidar_path):
-        print("ERROR: [ {} ]: Correspondding SLAM Lidar Point Frame is Not Exist!".format(gt['lidar_path']))
+        print("ERROR: [ {} ]: Correspondding SLAM Lidar Point Frame is Not Exist!".format(lidar_path))
         return None, None, None, None, None
 
     # process gts of dynamic part
@@ -147,13 +148,11 @@ def collect_frame_info(gt, moment_dir, slam_moment_dir, metas, config, invs_yaml
         if object_gt["category"] not in invs_yaml['labels_reverse']: # it is not right to skip dynamic object of VEHICLES class
             print("ERROR: [ {} ]: Invalid Class Names!".format(object_gt["category"]))
             continue
+        if object_gt["category"] in ['TRAFFIC_CONE_BUCKET', 'ROAD_BARRIER']:
+            print("INFO: [ {} ]: Static Class, Not Process Now!".format(object_gt["category"]))
+            continue
         gt_cls_ids.append(invs_yaml['labels_reverse'][object_gt["category"]])
         valid_indices.append(i)
-    
-    # if len(valid_indices) != len(gt['gt_names']):
-    #     gt['gt_names'] = gt['gt_names'][valid_indices]
-    #     gt['gt_boxes'] = gt['gt_boxes'][valid_indices]
-    #     gt['gt_track_ids'] = gt['gt_track_ids'][valid_indices]
     
     if len(valid_indices) == 0:
         print("ERROR: [ {} ]: Number of Valid Objects is 0!".format(gt["timestamp"]))
@@ -450,12 +449,13 @@ def process(proc_ordinal, gpu_id, args, config, invs_yaml, moment_ids, moment2gt
         if not os.path.exists(occ_moment_dir):
             os.makedirs(occ_moment_dir)
         else:
-            semantic_npy_paths = glob.glob(os.path.join(occ_moment_dir, "*_semantic.npy"))
-            if len(semantic_npy_paths) == 0: # todo: check exact number of semantic npy files
+            npy_paths = glob.glob(os.path.join(occ_moment_dir, "*-NOCOMP.npy"))
+            semantic_npy_paths = glob.glob(os.path.join(occ_moment_dir, "*-NOCOMP_semantic.npy"))
+            if len(npy_paths) != 0 and len(semantic_npy_paths) == len(npy_paths): # todo: check exact number of semantic npy files
+                continue
+            else:
                 shutil.rmtree(occ_moment_dir)
                 os.makedirs(occ_moment_dir)
-            else:
-                continue
 
 
         # load Meta
@@ -522,7 +522,7 @@ def process(proc_ordinal, gpu_id, args, config, invs_yaml, moment_ids, moment2gt
                     else:
                         continue
             object_points_dict[query_object_token] = np.concatenate(object_points_dict[query_object_token],
-                                                             axis=0) # [N, 3]
+                                                            axis=0) # [N, 3]
 
         object_points_vertice = []
         for key in object_points_dict.keys():
@@ -621,14 +621,31 @@ def process(proc_ordinal, gpu_id, args, config, invs_yaml, moment_ids, moment2gt
                 scene_points = scene_points[mask]
 
             ################## convert points to voxels ##############
-            pcd_np = scene_points
+            pcd_np = scene_points.copy().astype(np.float64)
             pcd_np[:, 0] = (pcd_np[:, 0] - pc_range[0]) / voxel_size[0]
             pcd_np[:, 1] = (pcd_np[:, 1] - pc_range[1]) / voxel_size[1]
             pcd_np[:, 2] = (pcd_np[:, 2] - pc_range[2]) / voxel_size[2]
             pcd_np = np.floor(pcd_np).astype(int) # max integer <= x
 
             voxel = np.zeros(occ_size)
-            voxel[pcd_np[:, 0], pcd_np[:, 1], pcd_np[:, 2]] = 1 # background and foregroud
+            try:
+                # IndexError: index 600 is out of bounds for axis 0 with size 600
+                voxel[pcd_np[:, 0], pcd_np[:, 1], pcd_np[:, 2]] = 1 # background and foregroud
+            except Exception as e:
+                print(e)
+                print(scene_points.dtype)
+                print("--- voxel index x: {}, {}".format(pcd_np[:, 0].min(), pcd_np[:, 0].max()))
+                print("--- voxel index y: {}, {}".format(pcd_np[:, 1].min(), pcd_np[:, 1].max()))
+                print(scene_points[:, 1].min(), scene_points[:, 1].max())
+                print(pc_range[1], pc_range[4], voxel_size[1])
+                print((scene_points[:, 1].max() - pc_range[1]) / voxel_size[1])
+                print(type((scene_points[:, 1].max() - pc_range[1]) / voxel_size[1]))
+                print(np.floor((scene_points[:, 1].max() - pc_range[1]) / voxel_size[1]))
+                print(((scene_points[:, 1] - pc_range[1]) / voxel_size[1]).max())
+                print(((scene_points[:, 1] - pc_range[1]) / voxel_size[1]).dtype)
+                print(np.floor(((scene_points[:, 1] - pc_range[1]) / voxel_size[1]).max()))
+                print("--- voxel index z: {}, {}".format(pcd_np[:, 2].min(), pcd_np[:, 2].max()))
+                exit(-1)
 
             ################## convert voxel coordinates to LiDAR system  ##############
             gt_ = voxel
@@ -688,13 +705,37 @@ def process(proc_ordinal, gpu_id, args, config, invs_yaml, moment_ids, moment2gt
     return
 
 
+def check_finish(data_dir, raw_data_slam_dir, moment_id):
+    """"""
+    # slam_moment_dir = os.path.join(raw_data_slam_dir, moment_id)
+    # # check slam_moment_dir
+    # num_pcd_files = len(glob.glob(os.path.join(slam_moment_dir, "lidar_points_slam", "*.pcd")))
+    # num_pose_files = len(glob.glob(os.path.join(slam_moment_dir, "ego_pose_slam", "*.txt")))
+    # assert num_pcd_files == num_pose_files, \
+    #     "ERROR: [ {} ]: number of pcd files is not equal to number of ego pose files!".format(
+    #         slam_moment_dir)
+    
+    # check occ_moment_dir
+    #---------------------------------------------------------------------------------
+    occ_moment_dir = os.path.join(data_dir, moment_id)
+    finish = False
+    if os.path.exists(occ_moment_dir):
+        num_occ_paths = len(glob.glob(os.path.join(occ_moment_dir, "*-NOCOMP.npy")))
+        num_semantic_occ_paths = len(glob.glob(os.path.join(occ_moment_dir, "*-NOCOMP_semantic.npy")))
+        crop_scene_paths = glob.glob(os.path.join(occ_moment_dir, "*-NOCOMP_scene_crop.npy"))
+        # judge whether has been done
+        if num_occ_paths != 0 and num_occ_paths == num_semantic_occ_paths:
+            finish = True
+    return finish
+
+
 def main(args):
     """"""
     # initialize save dir
     #---------------------------------------
     if not os.path.exists(args.data_dir):
         os.makedirs(args.data_dir)
-
+    
     # load settings
     #----------------------------------------------------
     # load config
@@ -710,24 +751,33 @@ def main(args):
 
     # load gts
     #---------------------------------------------------
-    # gt_list_file_path = os.path.join(args.gt_data_dir, "mmts_hasAll.list")
-    # moment_ids = []
-    # with open(gt_list_file_path) as f:
-    #     for line in f: # 3435 moments
-    #         moment_id = line.strip()
-    #         if len(moment_id) != 36 or moment_id.count('-') != 4:
-    #             print("ERROR: [ {} ]: Wrong Moment ID Format!".format(moment_id))
-    #             continue
-    #         moment_ids.append(moment_id)
+    slam_moment_ids = os.listdir(args.raw_data_slam_dir)
+    finished_moment_ids = os.listdir(args.data_dir)
+    moment_ids = list(set(slam_moment_ids) - set(finished_moment_ids))
+    # moment_ids = ["741cfdd5-e0c6-468a-80c5-d00479abb57e"]
+    # moment_ids = os.listdir(args.raw_data_slam_dir)
     
-    moment_ids = os.listdir(args.raw_data_slam_dir)
     moment_ids = sorted(moment_ids)
-    print("--- number of moment ids: {}".format(len(moment_ids)))
+    print("--- number of moment ids in raw_data_slam_dir: {}".format(len(moment_ids)))
     print("--- five head moment ids: \n", moment_ids[:5])
+    
+    unfinished_moment_ids = []
+    for moment_id in tqdm.tqdm(moment_ids):
+        occ_moment_dir = os.path.join(args.data_dir, moment_id)
+        if not os.path.exists(occ_moment_dir):
+            unfinished_moment_ids.append(moment_id)
+        else:
+            if check_finish(args.data_dir, args.raw_data_slam_dir, moment_id):
+                print("INFO: [ {} ]: OCC Already Exists!".format(moment_id))
+            else:
+                print("INFO: [ {} ]: Unfinished!".format(moment_id))
+                shutil.rmtree(occ_moment_dir) # clean
+                unfinished_moment_ids.append(moment_id)
+    print("--- number of unfinished moment ids: {}".format(len(unfinished_moment_ids)))
     
     # load gts
     moment2gts = dict()
-    for moment_id in moment_ids:
+    for moment_id in tqdm.tqdm(unfinished_moment_ids):
         # Load GTs of moment
         gt_moment_path = os.path.join(args.gt_data_dir,
             "labels_rbs-rbszv_smooth_numpts-cx-refine_withvelo", "{}.json".format(moment_id))
@@ -749,8 +799,6 @@ def main(args):
     #----------------------------------------------------------------------
     gpu_ids = list(map(int, args.gpu_ids.split(",")))
     moment_ids = list(moment2gts.keys()) #
-    
-    # moment_ids = ["001cecc5-6aec-4515-bd00-df3aa77b949d"]
 
     split = len(moment_ids) // args.n_proc
     p_list = []
@@ -763,7 +811,7 @@ def main(args):
             target=process,
             args=(i, gpu_ids[i%len(gpu_ids)], args, config, invs_yaml, moment_ids_split, moment2gts))
         p.start()
-        print(f"ID of process p{i}: {p.pid}")
+        print(f"ID of process p{i}: {p.pid}, {len(moment_ids_split)} moments")
         p_list.append(p)
 
     for p in p_list:
