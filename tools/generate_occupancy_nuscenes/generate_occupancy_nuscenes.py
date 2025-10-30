@@ -37,7 +37,7 @@ def run_poisson(pcd, depth, n_threads, min_density=None):
     return mesh, densities
 
 def create_mesh_from_map(buffer, depth, n_threads, min_density=None, point_cloud_original= None):
-
+    """"""
     if point_cloud_original is None:
         pcd = buffer_to_pointcloud(buffer)
     else:
@@ -127,14 +127,16 @@ def lidar_to_world_to_lidar(pc,lidar_calibrated_sensor,lidar_ego_pose,
 
 
 def main(nusc, val_list, indice, nuscenesyaml, args, config):
-
+    """"""
     save_path = args.save_path
     data_root = args.dataroot
     learning_map = nuscenesyaml['learning_map']
     voxel_size = config['voxel_size']
     pc_range = config['pc_range']
     occ_size = config['occ_size']
-
+    # v1.0-trainval nusc.scene has 850 scenes
+    # v1.0-test nusc.scene has 150 scenes
+    # total 1000 scenes
     my_scene = nusc.scene[indice]
     sensor = 'LIDAR_TOP'
 
@@ -172,6 +174,7 @@ def main(nusc, val_list, indice, nuscenesyaml, args, config):
         for category in object_category:
             for (j, label) in enumerate(nuscenesyaml['labels']):
                 if category == nuscenesyaml['labels'][label]:
+                    # convert 32 classes to 17 classes
                     converted_object_category.append(np.vectorize(learning_map.__getitem__)(label).item())
 
         ############################# get bbox attributes ##########################
@@ -179,13 +182,18 @@ def main(nusc, val_list, indice, nuscenesyaml, args, config):
         dims = np.array([b.wlh for b in boxes]).reshape(-1, 3)
         rots = np.array([b.orientation.yaw_pitch_roll[0]
                          for b in boxes]).reshape(-1, 1)
+        # [N, 7]
         gt_bbox_3d = np.concatenate([locs, dims, rots], axis=1).astype(np.float32)
-        gt_bbox_3d[:, 6] += np.pi / 2.
+        # convert to bottom center???
+        #+++++++++++++++++++++++++++++++++++++++++++++++++
+        gt_bbox_3d[:, 6] += np.pi / 2. # wby ????
         gt_bbox_3d[:, 2] -= dims[:, 2] / 2.
-        gt_bbox_3d[:, 2] = gt_bbox_3d[:, 2] - 0.1  # Move the bbox slightly down in the z direction
+        #++++++++++++++++++++++++++++++++++++++++++++++++++++
+        gt_bbox_3d[:, 2] = gt_bbox_3d[:, 2] - 0.1  # Move the bbox slightly down in the z direction, why?
         gt_bbox_3d[:, 3:6] = gt_bbox_3d[:, 3:6] * 1.1 # Slightly expand the bbox to wrap all object points
         ############################# get LiDAR points with semantics ##########################
         pc_file_name = lidar_data['filename'] # load LiDAR names
+        # [N, 4]
         pc0 = np.fromfile(os.path.join(data_root, pc_file_name),
                           dtype=np.float32,
                           count=-1).reshape(-1, 5)[..., :4]
@@ -195,11 +203,12 @@ def main(nusc, val_list, indice, nuscenesyaml, args, config):
                                                     nusc.get('lidarseg', lidar_sd_token)['filename'])
 
             points_label = np.fromfile(lidarseg_labels_filename, dtype=np.uint8).reshape([-1, 1])
-            points_label = np.vectorize(learning_map.__getitem__)(points_label)
+            points_label = np.vectorize(learning_map.__getitem__)(points_label) # nice usage
 
             pc_with_semantic = np.concatenate([pc0[:, :3], points_label], axis=1)
 
         ############################# cut out movable object points and masks ##########################
+        # [b, num_point, num_box]
         points_in_boxes = points_in_boxes_cpu(torch.from_numpy(pc0[:, :3][np.newaxis, :, :]),
                                               torch.from_numpy(gt_bbox_3d[np.newaxis, :]))
         object_points_list = []
@@ -261,7 +270,7 @@ def main(nusc, val_list, indice, nuscenesyaml, args, config):
 
     ################## concatenate all static scene segments (including non-key frames)  ########################
     lidar_pc_list = [dict['lidar_pc'] for dict in dict_list]
-    lidar_pc = np.concatenate(lidar_pc_list, axis=1).T
+    lidar_pc = np.concatenate(lidar_pc_list, axis=1).T # [N, 4]
 
     ################## concatenate all semantic scene segments (only key frames)  ########################
     lidar_pc_with_semantic_list = []
@@ -299,10 +308,10 @@ def main(nusc, val_list, indice, nuscenesyaml, args, config):
                 else:
                     continue
         object_points_dict[query_object_token] = np.concatenate(object_points_dict[query_object_token],
-                                                                axis=0)
+                                                                axis=0) # [N, 4]
 
 
-    object_points_vertice = []
+    object_points_vertice = [] # dict has order, so its value corresponding to token in object_token_zoo
     for key in object_points_dict.keys():
         point_cloud = object_points_dict[key]
         object_points_vertice.append(point_cloud[:,:3])
@@ -310,7 +319,7 @@ def main(nusc, val_list, indice, nuscenesyaml, args, config):
 
 
     i = 0
-    while int(i) < 10000:  # Assuming the sequence does not have more than 10000 frames
+    while int(i) < 10000:  # Assuming the sequence(scene) does not have more than 10000 frames
         if i >= len(dict_list):
             print('finish scene!')
             return
@@ -361,6 +370,7 @@ def main(nusc, val_list, indice, nuscenesyaml, args, config):
                     rotated_object_points = Rot.apply(points)
                     points = rotated_object_points + locs[j]
                     if points.shape[0] >= 5:
+                        # [b, num_point, num_box=1]
                         points_in_boxes = points_in_boxes_cpu(torch.from_numpy(points[:, :3][np.newaxis, :, :]),
                                                               torch.from_numpy(gt_bbox_3d[j:j+1][np.newaxis, :]))
                         points = points[points_in_boxes[0,:,0].bool()]
@@ -429,13 +439,13 @@ def main(nusc, val_list, indice, nuscenesyaml, args, config):
         scene_semantic_points = scene_semantic_points[mask]
 
         ################## Nearest Neighbor to assign semantics ##############
-        dense_voxels = fov_voxels
-        sparse_voxels_semantic = scene_semantic_points
+        dense_voxels = fov_voxels # [N, 3]
+        sparse_voxels_semantic = scene_semantic_points # [N, 4]
 
-        x = torch.from_numpy(dense_voxels).cuda().unsqueeze(0).float()
-        y = torch.from_numpy(sparse_voxels_semantic[:,:3]).cuda().unsqueeze(0).float()
+        x = torch.from_numpy(dense_voxels).cuda().unsqueeze(0).float() # [1, N, 3]
+        y = torch.from_numpy(sparse_voxels_semantic[:,:3]).cuda().unsqueeze(0).float() # [1, M, 3]
         d1, d2, idx1, idx2 = chamfer.forward(x,y)
-        indices = idx1[0].cpu().numpy()
+        indices = idx1[0].cpu().numpy() # [N]
 
 
         dense_semantic = sparse_voxels_semantic[:, 3][np.array(indices)]
@@ -473,8 +483,8 @@ if __name__ == '__main__':
     parse.add_argument('--save_path', type=str, default='./data/GT_occupancy/')
     parse.add_argument('--start', type=int, default=0)
     parse.add_argument('--end', type=int, default=850)
-    parse.add_argument('--dataroot', type=str, default='./data/nuScenes/')
-    parse.add_argument('--nusc_val_list', type=str, default='./nuscenes_val_list.txt')
+    parse.add_argument('--dataroot', type=str, default='../../data/nuscenes/')
+    parse.add_argument('--nusc_val_list', type=str, default='./nuscenes_val_list.txt') # 150 scenes' token
     parse.add_argument('--label_mapping', type=str, default='nuscenes.yaml')
     args=parse.parse_args()
 
@@ -489,8 +499,8 @@ if __name__ == '__main__':
         nusc = NuScenes(version='v1.0-trainval',
                         dataroot=args.dataroot,
                         verbose=True)
-        train_scenes = splits.train
-        val_scenes = splits.val
+        train_scenes = splits.train # 700 scenes
+        val_scenes = splits.val # 150 scenes
     else:
         raise NotImplementedError
 
@@ -502,7 +512,6 @@ if __name__ == '__main__':
     label_mapping = args.label_mapping
     with open(label_mapping, 'r') as stream:
         nuscenesyaml = yaml.safe_load(stream)
-
 
     for i in range(args.start,args.end):
         print('processing sequecne:', i)

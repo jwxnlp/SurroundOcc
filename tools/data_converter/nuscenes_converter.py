@@ -222,6 +222,7 @@ def _fill_trainval_infos(nusc,
             'next': sample['next'],
             'can_bus': can_bus,
             'frame_idx': frame_idx,  # temporal related info
+            #-------------------------------------------------------
             'sweeps': [],
             'cams': dict(),
             'scene_token': sample['scene_token'],  # temporal related info
@@ -284,8 +285,9 @@ def _fill_trainval_infos(nusc,
             dims = np.array([b.wlh for b in boxes]).reshape(-1, 3)
             rots = np.array([b.orientation.yaw_pitch_roll[0]
                              for b in boxes]).reshape(-1, 1)
+            # len(velocity) == len(locs), one-to-one
             velocity = np.array(
-                [nusc.box_velocity(token)[:2] for token in sample['anns']])
+                [nusc.box_velocity(token)[:2] for token in sample['anns']]) # [N, 2]
             valid_flag = np.array(
                 [(anno['num_lidar_pts'] + anno['num_radar_pts']) > 0
                  for anno in annotations],

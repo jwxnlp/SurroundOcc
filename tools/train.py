@@ -116,9 +116,9 @@ def main():
         if cfg.plugin:
             import importlib
             if hasattr(cfg, 'plugin_dir'):
-                plugin_dir = cfg.plugin_dir
-                _module_dir = os.path.dirname(plugin_dir)
-                _module_dir = _module_dir.split('/')
+                plugin_dir = cfg.plugin_dir # 'projects/mmdet3d_plugin/'
+                _module_dir = os.path.dirname(plugin_dir) # 'projects/mmdet3d_plugin'
+                _module_dir = _module_dir.split('/') # ['projects', 'mmdet3d_plugin']
                 _module_path = _module_dir[0]
 
                 for m in _module_dir[1:]:
@@ -127,15 +127,16 @@ def main():
                 plg_lib = importlib.import_module(_module_path)
             else:
                 # import dir is the dirpath for the config file
-                _module_dir = os.path.dirname(args.config)
-                _module_dir = _module_dir.split('/')
+                _module_dir = os.path.dirname(args.config) # ./projects/configs/surroundocc/surroundocc_mini.py
+                _module_dir = _module_dir.split('/') # ['.', 'projects', 'configs', 'surroundocc']
                 _module_path = _module_dir[0]
                 for m in _module_dir[1:]:
                     _module_path = _module_path + '.' + m
                 print(_module_path)
                 plg_lib = importlib.import_module(_module_path)
-
+            # why add this line? why not imported in plg_lib?
             from projects.mmdet3d_plugin.surroundocc.apis.train import custom_train_model
+
     # set cudnn_benchmark
     if cfg.get('cudnn_benchmark', False):
         torch.backends.cudnn.benchmark = True
@@ -148,6 +149,7 @@ def main():
         # use config filename as default work_dir if cfg.work_dir is None
         cfg.work_dir = osp.join('./work_dirs',
                                 osp.splitext(osp.basename(args.config))[0])
+
     # if args.resume_from is not None:
     if args.resume_from is not None and osp.isfile(args.resume_from):
         cfg.resume_from = args.resume_from
@@ -215,13 +217,13 @@ def main():
 
     model = build_model(
         cfg.model,
-        train_cfg=cfg.get('train_cfg'),
-        test_cfg=cfg.get('test_cfg'))
+        train_cfg=cfg.get('train_cfg'), # None
+        test_cfg=cfg.get('test_cfg')) # None
     model.init_weights()
 
     logger.info(f'Model:\n{model}')
     datasets = [build_dataset(cfg.data.train)]
-    if len(cfg.workflow) == 2:
+    if len(cfg.workflow) == 2: # [('train', 1)]
         val_dataset = copy.deepcopy(cfg.data.val)
         # in case we use a dataset wrapper
         if 'dataset' in cfg.data.train:

@@ -17,7 +17,6 @@ def run_poisson(pcd, depth, n_threads, min_density=None):
     mesh, densities = o3d.geometry.TriangleMesh.create_from_point_cloud_poisson(
         pcd, depth=depth, n_threads=8
     )
-
     # Post-process the mesh
     if min_density:
         vertices_to_remove = densities < np.quantile(densities, min_density)
@@ -140,7 +139,7 @@ if __name__ == '__main__':
 
 
     path = args.data_path
-    pc_path = os.path.join(path,'pc/')
+    pc_path = os.path.join(path,'pc/') # not be used
     pc_seman_path = os.path.join(path,'pc_seman/')
     bbox_path = os.path.join(path,'bbox/')
     calib_path = os.path.join(path,'calib/')
@@ -154,13 +153,13 @@ if __name__ == '__main__':
 
     for i in range(len_sequence):
         if args.with_semantic:
-            pc0 = np.load(os.path.join(pc_seman_path, 'pc_seman_{}.npy'.format(i)))
+            pc0 = np.load(os.path.join(pc_seman_path, 'pc_seman_{}.npy'.format(i))) # [N, 4]
         else:
-            pc0 = np.load(os.path.join(pc_seman_path, 'pc_seman_{}.npy'.format(i)))[:,:3]
-        boxes = np.load(os.path.join(bbox_path, 'bbox{}.npy'.format(i)))
-        object_category = np.load(os.path.join(bbox_path, 'object_category{}.npy'.format(i)))
-        boxes_token = np.load(os.path.join(bbox_path, 'boxes_token{}.npy'.format(i)))
-
+            pc0 = np.load(os.path.join(pc_seman_path, 'pc_seman_{}.npy'.format(i)))[:,:3] # [N, 3]
+        boxes = np.load(os.path.join(bbox_path, 'bbox{}.npy'.format(i))) # [N, 7]
+        object_category = np.load(os.path.join(bbox_path, 'object_category{}.npy'.format(i))) # [N,]
+        boxes_token = np.load(os.path.join(bbox_path, 'boxes_token{}.npy'.format(i))) # [N,]
+        # [1, N, M] <-- [1, N, 3], [1, M, 7]
         points_in_boxes = points_in_boxes_cpu(torch.from_numpy(pc0[:, :3][np.newaxis, :, :]),
                                               torch.from_numpy(boxes[np.newaxis, :]))
 
@@ -174,7 +173,7 @@ if __name__ == '__main__':
 
         moving_mask = torch.ones_like(points_in_boxes)
         points_in_boxes = torch.sum(points_in_boxes * moving_mask, dim=-1).bool()
-        points_mask = ~(points_in_boxes[0])
+        points_mask = ~(points_in_boxes[0]) # not in any box, seen as static object
 
         ############################# get point mask of the vehicle itself ##########################
         range = config['self_range']
@@ -190,7 +189,7 @@ if __name__ == '__main__':
         ################## coordinate conversion to the same (first) LiDAR coordinate  ##################
         lidar_ego_pose = np.load(os.path.join(pose_path, 'lidar_ego_pose{}.npy'.format(i)), allow_pickle=True).item()
         lidar_calibrated_sensor = np.load(os.path.join(calib_path, 'lidar_calibrated_sensor{}.npy'.format(i)), allow_pickle=True).item()
-
+        # pc, [N, 3], is point cloud of static object
         lidar_pc = lidar_to_world_to_lidar(pc.copy(), lidar_calibrated_sensor.copy(), lidar_ego_pose.copy(),
                                            lidar_calibrated_sensor0,
                                            lidar_ego_pose0)
@@ -198,7 +197,7 @@ if __name__ == '__main__':
 
         dict = {"object_tokens": boxes_token,
                 "object_points_list": object_points_list,
-                "lidar_pc": lidar_pc.points,
+                "lidar_pc": lidar_pc.points, # [4, N]
                 "lidar_ego_pose": lidar_ego_pose,
                 "lidar_calibrated_sensor": lidar_calibrated_sensor,
                 "gt_bbox_3d": boxes,
@@ -239,7 +238,7 @@ if __name__ == '__main__':
                 else:
                     continue
         object_points_dict[query_object_token] = np.concatenate(object_points_dict[query_object_token],
-                                                                axis=0)
+                                                                axis=0) # [N, 3]
 
     object_points_vertice = []
     for key in object_points_dict.keys():
@@ -297,6 +296,7 @@ if __name__ == '__main__':
                     rotated_object_points = Rot.apply(points)
                     points = rotated_object_points + locs[j]
                     if points.shape[0] >= 5:
+                        # [b, num_point, num_box]
                         points_in_boxes = points_in_boxes_cpu(torch.from_numpy(points[:, :3][np.newaxis, :, :]),
                                                               torch.from_numpy(gt_bbox_3d[j:j+1][np.newaxis, :]))
                         points = points[points_in_boxes[0,:,0].bool()]
@@ -307,7 +307,7 @@ if __name__ == '__main__':
 
         try: # avoid concatenate an empty array
             temp = np.concatenate(object_points_list)
-            scene_points = np.concatenate([point_cloud, temp])
+            scene_points = np.concatenate([point_cloud, temp]) # background and foreground
         except:
             scene_points = point_cloud
 
@@ -319,8 +319,9 @@ if __name__ == '__main__':
                 scene_semantic_points = point_cloud_with_semantic
 
         ################## remain points with a spatial range ##############
-        mask = (np.abs(scene_points[:, 0]) < 50.0) & (np.abs(scene_points[:, 1]) < 50.0) \
-               & (scene_points[:, 2] > -5.0) & (scene_points[:, 2] < 3.0)
+        mask = (scene_points[:, 0] > pc_range[0]) & (scene_points[:, 0] < pc_range[3]) \
+               & (scene_points[:, 1] > pc_range[1]) & (scene_points[:, 1] < pc_range[4]) \
+               & (scene_points[:, 2] > pc_range[2]) & (scene_points[:, 2] < pc_range[5])
         scene_points = scene_points[mask]
 
         if args.to_mesh and not args.whole_scene_to_mesh:
@@ -337,8 +338,9 @@ if __name__ == '__main__':
 
 
         ################## remain points with a spatial range ##############
-        mask = (np.abs(scene_points[:, 0]) < 50.0) & (np.abs(scene_points[:, 1]) < 50.0) \
-               & (scene_points[:, 2] > -5.0) & (scene_points[:, 2] < 3.0)
+        mask = (scene_points[:, 0] > pc_range[0]) & (scene_points[:, 0] < pc_range[3]) \
+               & (scene_points[:, 1] > pc_range[1]) & (scene_points[:, 1] < pc_range[4]) \
+               & (scene_points[:, 2] > pc_range[2]) & (scene_points[:, 2] < pc_range[5])
         scene_points = scene_points[mask]
 
         ################## convert points to voxels ##############
@@ -346,10 +348,10 @@ if __name__ == '__main__':
         pcd_np[:, 0] = (pcd_np[:, 0] - pc_range[0]) / voxel_size
         pcd_np[:, 1] = (pcd_np[:, 1] - pc_range[1]) / voxel_size
         pcd_np[:, 2] = (pcd_np[:, 2] - pc_range[2]) / voxel_size
-        pcd_np = np.floor(pcd_np).astype(np.int)
+        pcd_np = np.floor(pcd_np).astype(np.int) # max integer <= x
 
         voxel = np.zeros(occ_size)
-        voxel[pcd_np[:, 0], pcd_np[:, 1], pcd_np[:, 2]] = 1
+        voxel[pcd_np[:, 0], pcd_np[:, 1], pcd_np[:, 2]] = 1 # background and foregroud
 
         ################## convert voxel coordinates to LiDAR system  ##############
         gt_ = voxel
@@ -357,6 +359,7 @@ if __name__ == '__main__':
         y = np.linspace(0, gt_.shape[1] - 1, gt_.shape[1])
         z = np.linspace(0, gt_.shape[2] - 1, gt_.shape[2])
         X, Y, Z = np.meshgrid(x, y, z, indexing='ij')
+        # [gt_.shape[0], gt_.shape[1], gt_.shape[2], 3]
         vv = np.stack([X, Y, Z], axis=-1)
         fov_voxels = vv[gt_ > 0]
         fov_voxels[:, :3] = (fov_voxels[:, :3] + 0.5) * voxel_size
@@ -369,22 +372,24 @@ if __name__ == '__main__':
 
         if args.with_semantic:
             ################## remain points with a spatial range  ##############
-            mask = (np.abs(scene_semantic_points[:, 0]) < 50.0) & (np.abs(scene_semantic_points[:, 1]) < 50.0) \
-                   & (scene_semantic_points[:, 2] > -5.0) & (scene_semantic_points[:, 2] < 3.0)
+            mask = (scene_semantic_points[:, 0] > pc_range[0]) & (scene_semantic_points[:, 0] < pc_range[3]) \
+               & (scene_semantic_points[:, 1] > pc_range[1]) & (scene_semantic_points[:, 1] < pc_range[4]) \
+               & (scene_semantic_points[:, 2] > pc_range[2]) & (scene_semantic_points[:, 2] < pc_range[5])
             scene_semantic_points = scene_semantic_points[mask]
 
             ################## Nearest Neighbor to assign semantics ##############
-            dense_voxels = fov_voxels
-            sparse_voxels_semantic = scene_semantic_points
+            # if 3d surface reconstruction is used , then fov_voxels are dense
+            dense_voxels = fov_voxels # [N, 3], fov_voxels have been converted to Lidar system
+            sparse_voxels_semantic = scene_semantic_points # [M, 4]
 
-            x = torch.from_numpy(dense_voxels).cuda().unsqueeze(0).float()
-            y = torch.from_numpy(sparse_voxels_semantic[:,:3]).cuda().unsqueeze(0).float()
-            d1, d2, idx1, idx2 = chamfer.forward(x,y)
+            x = torch.from_numpy(dense_voxels).cuda().unsqueeze(0).float() # [1, N, 3]
+            y = torch.from_numpy(sparse_voxels_semantic[:,:3]).cuda().unsqueeze(0).float() # [1, M, 3]
+            d1, d2, idx1, idx2 = chamfer.forward(x,y) # [1, N], [1, M], [1, N], [1, M]
             indices = idx1[0].cpu().numpy()
 
 
             dense_semantic = sparse_voxels_semantic[:, 3][np.array(indices)]
-            dense_voxels_with_semantic = np.concatenate([fov_voxels, dense_semantic[:, np.newaxis]], axis=1)
+            dense_voxels_with_semantic = np.concatenate([fov_voxels, dense_semantic[:, np.newaxis]], axis=1) # [N, 4]
 
             # to voxel coordinate
             pcd_np = dense_voxels_with_semantic
