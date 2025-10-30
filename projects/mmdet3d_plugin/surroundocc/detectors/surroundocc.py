@@ -116,10 +116,12 @@ class SurroundOcc(MVXTwoStageDetector):
         loss_inputs = [gt_occ, outs]
         losses = self.pts_bbox_head.loss(*loss_inputs, img_metas=img_metas)
         return losses
+    
+    
+    def forward_dummy(self, img_metas, img=None, **kwargs):
+        """"""
+        return self.forward_test(img_metas, img, **kwargs)
 
-    def forward_dummy(self, img):
-        dummy_metas = None
-        return self.forward_test(img=img, img_metas=[[dummy_metas]])
 
     def forward(self, return_loss=True, **kwargs):
         """Calls either forward_train or forward_test depending on whether

@@ -49,6 +49,7 @@ def parse_args():
         help='evaluation metrics, which depends on the dataset, e.g., "bbox",'
         ' "segm", "proposal" for COCO, and "mAP", "recall" for PASCAL VOC')
     parser.add_argument('--show', action='store_true', help='show results')
+    parser.add_argument('--flops', action='store_true', help='compute flops')
     parser.add_argument(
         '--show-dir', help='directory where results will be saved')
     parser.add_argument(
@@ -230,10 +231,36 @@ def main():
         # model = MMDataParallel(model, device_ids=[0])
         # outputs = single_gpu_test(model, data_loader, args.show, args.show_dir)
     else:
+        if args.flops:
+            # change forward method's version for computing flops
+            model.forward = model.forward_dummy
         model = MMDistributedDataParallel(
             model.cuda(),
             device_ids=[torch.cuda.current_device()],
             broadcast_buffers=False)
+        if args.flops:
+            #+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
+            from mmcv.cnn import get_model_complexity_info
+            
+            data = next(iter(data_loader))
+            def input_constructor(input_shape):
+                """"""
+                input = data
+                input.update({"rescale":True})
+                return input
+            input_shape = tuple(data['img'].data[0].shape)
+            print("--- input_shape: {}".format(input_shape))
+            with torch.no_grad():
+                flops, params = get_model_complexity_info(model, input_shape,
+                    input_constructor=input_constructor)
+            split_line = '=' * 30
+            print(f'{split_line}\nInput shape: {input_shape}\n'
+                f'Flops: {flops}\nParams: {params}\n{split_line}')
+            print('!!!Please be cautious if you use the results in papers. '
+                'You may need to check if all ops are supported and verify that the '
+                'flops computation is correct.')
+            return
+
         outputs = custom_multi_gpu_test(model, data_loader, args.tmpdir,
                                         args.gpu_collect, args.is_vis)
     
