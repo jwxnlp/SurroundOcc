@@ -1,115 +1,143 @@
-# SurroundOcc
-### [Project Page](https://weiyithu.github.io/SurroundOcc/) | [Paper](https://arxiv.org/abs/2303.09551) | [Video](https://cloud.tsinghua.edu.cn/d/97b74c039b8d4fd48830/) | [Data](https://cloud.tsinghua.edu.cn/d/8dcb547238144d08a0bb/)
-<br/>
-
-> SurroundOcc: Multi-Camera 3D Occupancy Prediction for Autonomous Driving  
-> [Yi Wei*](https://weiyithu.github.io/), [Linqing Zhao*](https://github.com/lqzhao), [Wenzhao Zheng](https://scholar.google.com/citations?user=LdK9scgAAAAJ&hl=en), [Zheng Zhu](http://www.zhengzhu.net/), [Jiwen Lu](http://ivg.au.tsinghua.edu.cn/Jiwen_Lu/), [Jie Zhou](https://scholar.google.com/citations?user=6a79aPwAAAAJ&hl=en&authuser=1)  
-
-## News
-- [2022/3/21]: Support for private data. You can try both occupancy prediction method and ground truth generation pipeline on your own data. 
-- [2022/3/17]: Initial code and paper release. 
-- [2022/2/27]: Demo release.
-
-## Demo  
-Demos are a little bit large; please wait a moment to load them. If you cannot load them or feel them blurry, you can click the hyperlink of each demo for the full-resolution raw video. Welcome to the home page for more demos and detailed introductions. 
-
-### [Occupancy prediction:](https://cloud.tsinghua.edu.cn/f/f7768f1f110c414297cc/)
-
-<p align='center'>
-<img src="./assets/demo1.gif" width="720px">
-<img src="./assets/bar.jpg" width="720px">
-</p>
-
-### [Generated dense occupancy labels:](https://cloud.tsinghua.edu.cn/f/65d91a4c891f447da731/)
-<p align='center'>
-<img src="./assets/demo2.gif" width="720px">
-</p>
-
-
-## Introduction
-Towards a more comprehensive and consistent scene reconstruction, in this paper, we propose a SurroundOcc method to predict the volumetric occupancy with multi-camera images. We first extract multi-scale features for each image and adopt spatial cross attention to lift them to the 3D volume space. Then we apply 3D convolutions to progressively upsample the volume features and impose supervision on multiple levels. To train the multi-camera 3D scene reconstruction model, we design a pipeline to generate dense occupancy ground truth with sparse LiDAR points. The generation pipeline only needs existed 3D detection and 3D semantic segmentation labels without extra human annotations. Specifically, we fuse multi-frame LiDAR points of dynamic objects and static scenes separately. Then we adopt Poisson Reconstruction to fill the holes and voxelize the mesh to get dense volumetric occupancy.
-
-## Method 
-
-Method Pipeline:
-
-<p align='center'>
-<img src="./assets/pipeline.jpg" width="720px">
-</p>
-
-Occupancy Ground Truth Generation Pipeline:
-
-<p align='center'>
-<img src="./assets/groundtruth_pipeline.jpg" width="800px">
-</p>
-
-## Getting Started
-- [Installation](docs/install.md) 
-- [Prepare Dataset](docs/data.md)
-- [Train, Eval and Visualize](docs/run.md)
-
-You can download our pretrained model for [3D semantic occupancy prediction](https://cloud.tsinghua.edu.cn/f/7b2887a8fe3f472c8566/?dl=1) and [3D scene reconstruction tasks](https://cloud.tsinghua.edu.cn/f/ca595f31c8bd4ec49cf7/?dl=1). The difference is whether use semantic labels to train the model. The models are trained on 8 RTX 3090s with about 2.5 days.  
-
-## Try your own data
-### Occupancy prediction
-You can try our nuScenes [pretrained model](https://cloud.tsinghua.edu.cn/f/7b2887a8fe3f472c8566/?dl=1) on your own data!  Here we give a template in-the-wild [data](https://cloud.tsinghua.edu.cn/f/48bd4b3e88f64ed7b76b/?dl=1) and [pickle file](https://cloud.tsinghua.edu.cn/f/5c710efd78854c529705/?dl=1). You should place it in ./data and change the corresponding infos. Specifically, you need to change the 'lidar2img', 'intrinsic' and 'data_path' as the extrinsic matrix, intrinsic matrix and path of your multi-camera images. Note that the order of frames should be same to their timestamps. 'occ_path' in this pickle file indicates the save path and you will get raw results (.npy) and point coulds (.ply) in './visual_dir' for further visualization. You can use meshlab to directly visualize .ply files. Or you can run tools/visual.py to visualize .npy files. 
+[TOC]
+# 1. 环境配置
+conda环境在阿里云JupyterLab上，激活命令如下：
+```bash
+source /mnt/3dvision-cpfs/envs/conda/bin/activate 
+conda activate surroundocc
 ```
-./tools/dist_inference.sh ./projects/configs/surroundocc/surroundocc_inference.py ./path/to/ckpts.pth 8
-```
+SurroundOcc项目原始[README.md](https://github.com/weiyithu/SurroundOcc)
 
-### Ground truth generation
-You can also generate dense occupancy labels with your own data! We provide a highly extensible code to achieve [this](https://github.com/weiyithu/SurroundOcc/blob/main/tools/generate_occupancy_with_own_data/process_your_own_data.py). We provide an example [sequence](https://cloud.tsinghua.edu.cn/f/94fea6c8be4448168667/?dl=1) and you need to prepare your data like this:
+# 2. 数据准备
+
+从invs(图达通)标注数据(如vehicle类别的3D目标框标注)生成OGM GT的工具在tools/generate_occupancy_invs路径下，invs的OGM GT生成分两个阶段：
++ 生成单帧的OGM GT
++ 整个数据集的OGM GT的格式化打包  
+  
+相关代码目录结构如下：  
+<repo_root>是SurroundOcc仓所在目录   
+SurroundOcc仓切换到invs分支下
 
 ```
-your_own_data_folder/
-├── pc/
-│   ├── pc0.npy
-│   ├── pc1.npy
-│   ├── ...
-├── bbox/
-│   ├── bbox0.npy (bounding box of the object)
-│   ├── bbox1.npy
-│   ├── ...
-│   ├── object_category0.npy (semantic category of the object)
-│   ├── object_category1.npy
-│   ├── ...
-│   ├── boxes_token0.npy (Unique bbox codes used to combine the same object in different frames)
-│   ├── boxes_token1.npy
-│   ├── ...
-├── calib/
-│   ├── lidar_calibrated_sensor0.npy
-│   ├── lidar_calibrated_sensor1.npy
-│   ├── ...
-├── pose/
-│   ├── lidar_ego_pose0.npy
-│   ├── lidar_ego_pose1.npy
-│   ├── ...
-```
-You can generate occupancy labels with or without semantics (via acitivating --with semantic). If your LiDAR is high-resolution, e.g. RS128, LiVOX and M1, you can skip Poisson reconstruction step and the generation processe will be very fast! You can change the point cloud range and voxel size in config.yaml. You can use multithreading to boost the generation process.
-```
-cd $Home/tools/generate_occupancy_nuscenes
-python process_your_own_data.py --to_mesh --with_semantic --data_path $your_own_data_folder$ --len_sequence $frame number$
-```
-You can use --whole_scene_to_mesh to generate a complete static scene with all frames at one time, then add the moving object point cloud, and finally divide it into small scenes. In this way, we can accelerate the generation process and get denser but more uneven occupancy labels. 
-
-## Acknowledgement
-Many thanks to these excellent projects:
-- [BEVFormer](https://github.com/fundamentalvision/BEVFormer)
-- [MonoScene](https://github.com/astra-vision/MonoScene)
-
-Related Projects:
-- [TPVFormer](https://github.com/wzzheng/TPVFormer)
-- [OpenOccupancy](https://github.com/JeffWang987/OpenOccupancy)
-
-## Bibtex
-If this work is helpful for your research, please consider citing the following BibTeX entry.
+<repo_root>/tools/generate_occupancy_invs
+├── generate_occupancy_invs.py  # 生成单帧OGM GT文件的工具入口
+├── invs.yaml  # invs数据相关类别映射配置
+├── config.yaml  # 工具配置参数
+├── create_invs_gt.py # 整个数据集的OGM GT的格式化打包工具入口
 
 ```
-@article{wei2023surroundocc, 
-      title={SurroundOcc: Multi-Camera 3D Occupancy Prediction for Autonomous Driving}, 
-      author={Yi Wei and Linqing Zhao and Wenzhao Zheng and Zheng Zhu and Jie Zhou and Jiwen Lu},
-      journal={arXiv preprint arXiv:2303.09551},
-      year={2023}
-}
+
+
+激活相关环境：  
+因需要用到Lidar点云相关处理(尤其是解码pkl文件)，故用的是CenterPoint的conda环境
+```bash
+source /mnt/3dvision-cpfs/envs/conda/bin/activate 
+conda activate cp_py38
 ```
 
+## 2.1 生成单帧的OGM GT
+
+运行工具命令：
+```bash
+cd <repo_root>/tools/generate_occupancy_invs
+python generate_occupancy_invs.py \
+    ----data_dir "/mnt/luci-nas/jiangwei/workspace/SurroundOcc/data/invs_occ_train" \ # 生成的OGM GT文件所放文件夹
+    --raw_data_dir "/mnt/luci-nas/jiangwei/workspace/centerpoint/data/inceptio_lidar/raw_data_invs" \ # 图达通数据
+    --lidar_gt_pkl_path "/mnt/luci-nas/jiangwei/workspace/centerpoint/data/inceptio_lidar/dataset/invs_v1.0/infos_train_veh_invs_v1.0_02sweeps_withvelo_filter_True.pkl" \ # 图达通数据的vehicle类别的3D框标注
+    --label_mapping "invs.yaml" \ # 类别映射配置yaml文件
+    --config_path "config.yaml" \ # 生成OGM GT的配置文件
+    --with_semantic \ # semantic occupancy
+    --n_proc 16 \ # 进程数
+    --gpu_ids "0,1,2,3,4,5,6,7" \ # 每个进程随机的选用GPU(生成GT过程会用到GPU)
+```
+注：其它命令行参数暂时不用，在后面迭代OGM GT质量时，会不断添加  
+
+生成的OGM GT文件的文件夹目录格式如下：
+```
+<repo_root>/data/invs_occ_train
+├── moment id  # 生成单帧OGM GT文件的工具入口
+    ├── <lidar timestamp>-NOCOMP.pcd.semantic.npy  # 对应关键帧lidar的semantic OGM GT
+├── ...
+
+```
+
+## 2.2 整个数据集的OGM GT的格式化打包
+
+运行工具命令：
+```bash
+cd <repo_root>/tools/generate_occupancy_invs
+python create_invs_gt.py \
+    --raw_data_dir "/mnt/luci-nas/jiangwei/workspace/centerpoint/data/inceptio_lidar/raw_data_invs" \ # 图达通数据，用于获取OGM GT相关的信息， 如camera图片和位姿等
+    --occ_dir "/mnt/luci-nas/jiangwei/workspace/SurroundOcc/data/invs_occ_train" \ # OGM GT文件所在目录
+    --split "train" \ # 训练集或验证集，与occ_dir一致
+```
+运行完后会在<repo_root>/data文件夹下生成整个数据集的OGM GT格式化打包pkl文件，如invs_infos_train.pkl  
+
+
+## 2.3 整个数据集的格式
+生成的OGM GT文件的文件夹目录格式如下：
+```
+<repo_root>/data/invs_occ_train
+├── moment id
+    ├── <lidar timestamp>-NOCOMP.pcd.semantic.npy  # 对应关键帧lidar的semantic OGM GT
+├── ...
+<repo_root>/data/invs_occ_val
+├── moment id
+    ├── <lidar timestamp>-NOCOMP.pcd.semantic.npy  # 对应关键帧lidar的semantic OGM GT
+├── ...
+<repo_root>/data/invs_infos_train.pkl
+<repo_root>/data/invs_infos_val.pkl
+```
+
+
+# 3. 使用教程
+## 3.1 训练
+训练配置文件：<repo_root>/projects/configs/surroundocc/surroundocc_invs.py
+
+关键配置：与单帧OGM GT生成的config.yaml一致
+```yaml
+mpoint_cloud_range = [0, -24, -4.0, 200, 24, 4.0] # [xmin, ymin, zmin, xmax, ymax, zmax]
+occ_size = [400, 96, 16] # dim_x, dim_y, dim_z
+use_semantic = True
+
+class_names =  ['vehicle', 'ground', 'other'] # semantic labels
+
+volume_h_ = [48, 24, 12] # corresponds to y 
+volume_w_ = [200, 100, 50] # corresponds to x
+volume_z_ = [8, 4, 2] # corresponds to z
+```
+
+训练指令：（使用surroundocc环境）
+```bash
+cd <repo_root>
+/bin/bash ./tools/dist_train.sh ./projects/configs/surroundocc/surroundocc_invs.py 8  ./work_dirs/surroundocc_invs
+```
+
+
+## 3.2 测试
+配置文件同训练，测试指令：
+```bash
+/bin/bash ./tools/dist_test.sh ./projects/configs/surroundocc/surroundocc_invs.py ./work_dirs/surroundocc_invs/ckpts.pth 8
+```
+
+## 3.3 推理及可视化
+推理及可视化指令
+```bash
+cp ./data/invs_infos_val.pkl ./data/infos_inference.pkl
+/bin/bash ./tools/dist_inference.sh ./projects/configs/surroundocc/surroundocc_invs_inference.py ./work_dirs/surroundocc_invs/ckpts.pth 8
+```
+推理结果在<repo_root>/visual_dir路径下，格式如下：
+```
+<repo_root>/visual_dir
+├── OGM GT文件名 # 无.npy后缀
+    ├── 0.jpg  # 对应前向obstacle相机图像
+    ├── pred.npy  # 预测的OGM, .npy格式，可用np.load读取
+    ├── pred.ply  # 预测的OGM, ply格式，可用MeshLab打开
+├── ...
+```
+
+对推理结果逐个格式化查看命令：
+```bash
+cd <repo_root>/tools/generate_occupancy_invs
+python visualize_ogm.py \
+    --visual_dir ./visual_dir
+```
