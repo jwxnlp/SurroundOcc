@@ -5,5 +5,6 @@ from .formating import CustomDefaultFormatBundle3D
 from .loading import LoadOccupancy
 __all__ = [
     'PadMultiViewImage', 'NormalizeMultiviewImage', 
-    'PhotoMetricDistortionMultiViewImage', 'CustomDefaultFormatBundle3D', 'CustomCollect3D', 'RandomScaleImageMultiViewImage', 'LoadOccupancy'
+    'PhotoMetricDistortionMultiViewImage', 'CustomDefaultFormatBundle3D',
+    'CustomCollect3D', 'RandomScaleImageMultiViewImage', 'LoadOccupancy'
 ]
