@@ -27,32 +27,32 @@ import pdb
 @DETECTORS.register_module()
 class SurroundOcc(MVXTwoStageDetector):
     def __init__(self,
-                 use_grid_mask=False,
+                 use_grid_mask=False, #
                  pts_voxel_layer=None,
                  pts_voxel_encoder=None,
                  pts_middle_encoder=None,
                  pts_fusion_layer=None,
-                 img_backbone=None,
+                 img_backbone=None, #
                  pts_backbone=None,
-                 img_neck=None,
+                 img_neck=None, #
                  pts_neck=None,
-                 pts_bbox_head=None,
+                 pts_bbox_head=None, #
                  img_roi_head=None,
                  img_rpn_head=None,
-                 train_cfg=None,
-                 test_cfg=None,
+                 train_cfg=None, #---
+                 test_cfg=None, #---
                  pretrained=None,
-                 use_semantic=True,
+                 use_semantic=True, #
                  is_vis=False,
                  version='v1',
                  ):
 
-        super(SurroundOcc,
-              self).__init__(pts_voxel_layer, pts_voxel_encoder,
-                             pts_middle_encoder, pts_fusion_layer,
-                             img_backbone, pts_backbone, img_neck, pts_neck,
-                             pts_bbox_head, img_roi_head, img_rpn_head,
-                             train_cfg, test_cfg, pretrained)
+        super(SurroundOcc, self).__init__(
+            pts_voxel_layer, pts_voxel_encoder,
+            pts_middle_encoder, pts_fusion_layer,
+            img_backbone, pts_backbone, img_neck, pts_neck,
+            pts_bbox_head, img_roi_head, img_rpn_head,
+            train_cfg, test_cfg, pretrained)
         self.grid_mask = GridMask(
             True, True, rotate=1, offset=False, ratio=0.5, mode=1, prob=0.7)
         self.use_grid_mask = use_grid_mask
@@ -145,7 +145,7 @@ class SurroundOcc(MVXTwoStageDetector):
                       gt_occ=None,
                       img=None
                       ):
-
+        # img: torch.Tensor, [1, 6, 3, 1088, 1920]
         img_feats = self.extract_feat(img=img, img_metas=img_metas)
         losses = dict()
         losses_pts = self.forward_pts_train(img_feats, gt_occ,
@@ -155,7 +155,11 @@ class SurroundOcc(MVXTwoStageDetector):
         return losses
 
     def forward_test(self, img_metas, img=None, gt_occ=None, **kwargs):
-        
+        """"""
+        # outs = {
+        #     'volume_embed': volume_embed, # after 2D-3D, before 3D fpn, list of 3 elements # [bs, hwz, embed_dims]
+        #     'occ_preds': occ_preds, # a list of 4 tensors with shape: [bs, num_classes, volume_w, volume_h, volume_z], from top to bottom
+        # }
         output = self.simple_test(
             img_metas, img, **kwargs)
         
@@ -187,6 +191,7 @@ class SurroundOcc(MVXTwoStageDetector):
 
     def simple_test(self, img_metas, img=None, rescale=False):
         """Test function without augmentaiton."""
+        # a list of 3 elements: [bs, N_views, C, H, W]
         img_feats = self.extract_feat(img=img, img_metas=img_metas)
 
         bbox_list = [dict() for i in range(len(img_metas))]
@@ -196,6 +201,10 @@ class SurroundOcc(MVXTwoStageDetector):
         return output
 
     def generate_output(self, pred_occ, img_metas):
+        """
+        args:
+            pred_occ: [bs, num_classes, volume_w, volume_h, volume_z]
+        """
         import open3d as o3d
         
         color_map = np.array(
@@ -222,6 +231,7 @@ class SurroundOcc(MVXTwoStageDetector):
             )
         
         if self.use_semantic:
+            # voxel: [bs, volume_w, volume_h, volume_z]
             _, voxel = torch.max(torch.softmax(pred_occ, dim=1), dim=1)
         else:
             voxel = torch.sigmoid(pred_occ[:, 0])
@@ -232,8 +242,9 @@ class SurroundOcc(MVXTwoStageDetector):
             z = torch.linspace(0, voxel[i].shape[2] - 1, voxel[i].shape[2])
             X, Y, Z = torch.meshgrid(x, y, z)
             vv = torch.stack([X, Y, Z], dim=-1).to(voxel.device)
-        
-            vertices = vv[voxel[i] > 0.5]
+            # [N, 3]
+            vertices = vv[voxel[i] > 0.5] # only get occupied voxels's index coordinates
+            # index coordinates to vcs
             vertices[:, 0] = (vertices[:, 0] + 0.5) * (img_metas[i]['pc_range'][3] - img_metas[i]['pc_range'][0]) /  img_metas[i]['occ_size'][0]  + img_metas[i]['pc_range'][0]
             vertices[:, 1] = (vertices[:, 1] + 0.5) * (img_metas[i]['pc_range'][4] - img_metas[i]['pc_range'][1]) /  img_metas[i]['occ_size'][1]  + img_metas[i]['pc_range'][1]
             vertices[:, 2] = (vertices[:, 2] + 0.5) * (img_metas[i]['pc_range'][5] - img_metas[i]['pc_range'][2]) /  img_metas[i]['occ_size'][2]  + img_metas[i]['pc_range'][2]
@@ -243,19 +254,36 @@ class SurroundOcc(MVXTwoStageDetector):
             pcd = o3d.geometry.PointCloud()
             pcd.points = o3d.utility.Vector3dVector(vertices)
             if self.use_semantic:
-                semantics = voxel[i][voxel[i] > 0].cpu().numpy()
+                semantics = voxel[i][voxel[i] > 0].cpu().numpy() # [N,]
                 color = color_map[semantics] / 255.0
                 pcd.colors = o3d.utility.Vector3dVector(color[..., :3])
-                vertices = np.concatenate([vertices, semantics[:, None]], axis=-1)
-    
-            save_dir = os.path.join('visual_dir', img_metas[i]['occ_path'].replace('.npy', '').split('/')[-1])
-            os.makedirs(save_dir, exist_ok=True)
+                vertices = np.concatenate([vertices, semantics[:, None]], axis=-1) # [N, 4]
+            # occ_path: /mnt/luci-nas/jiangwei/workspace/SurroundOcc/data/rbs_occ_v0.0.1/0026b4d8-9aec-4fbf-b741-96f543e68414/1629266196001904233-NOCOMP_semantic
+            # ./data/nuscenes_occ/samples/n015-2018-08-02-17-16-37+0800__LIDAR_TOP__1533201470448696.pcd.bin.npy
+            occ_path_without_ext = img_metas[i]['occ_path'].replace('.npy', '')
+            parts = occ_path_without_ext.split(os.sep)
+            index = parts.index('data')
+            if 'nuscenes' in parts[index+1]:
+                save_dir = os.path.join('visual_dir', img_metas[i]['occ_path'].replace('.npy', '').split('/')[-1])
+                os.makedirs(save_dir, exist_ok=True) # Do multiprocesses not have conflicts in this step?
 
 
-            o3d.io.write_point_cloud(os.path.join(save_dir, 'pred.ply'), pcd)
-            np.save(os.path.join(save_dir, 'pred.npy'), vertices)
-            for cam_id, cam_path in enumerate(img_metas[i]['filename']):
-                os.system('cp {} {}/{}.jpg'.format(cam_path, save_dir, cam_id))
+                o3d.io.write_point_cloud(os.path.join(save_dir, 'pred.ply'), pcd)
+                np.save(os.path.join(save_dir, 'pred.npy'), vertices)
+                for cam_id, cam_path in enumerate(img_metas[i]['filename']):
+                    os.system('cp {} {}/{}.jpg'.format(cam_path, save_dir, cam_id))
+            elif 'rbs' in parts[index+1] or 'invs' in parts[index+1]:
+                save_dir = os.path.join('visual_dir', parts[-2], parts[-1])
+                os.makedirs(save_dir, exist_ok=True) # Do multiprocesses not have conflicts in this step?
+
+
+                o3d.io.write_point_cloud(os.path.join(save_dir, 'pred.ply'), pcd)
+                np.save(os.path.join(save_dir, 'pred.npy'), vertices)
+                for cam_id, cam_path in enumerate(img_metas[i]['filename']):
+                    cam_type = cam_path.split(os.sep)[-2]
+                    os.system('cp {} {}/{}.jpg'.format(cam_path, save_dir, cam_type))
+            else:
+                raise Exception("ERROR: [ {} ]: unrecognized ogm data!".format(parts[index+1]))
 
 
     
