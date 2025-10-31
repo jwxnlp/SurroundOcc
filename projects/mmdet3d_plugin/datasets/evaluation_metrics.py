@@ -53,17 +53,27 @@ def evaluation_reconstruction(pred_occ, gt_occ, img_metas):
         results.append(metrics)
     return np.stack(results, axis=0)
 
-def evaluation_semantic(pred_occ, gt_occ, img_metas, class_num):
+def evaluation_semantic(pred_occ, gt_occ, img_metas, class_num, region=False):
     """
     args:
         pred_occ: [bs, volume_w, volume_h, volume_z]
         gt_occ: [bs, N, 4]
     """
     results = []
-
+    if region:
+        # img_metas['occ_size'], img_metas['pc_range'], 
+        voxel_size = 0.5
+        xmin, ymin, zmin, xmax, ymax, zmax = img_metas['pc_range'].tolist()
+        x_range = [-50., 50.]
+        y_range = [-5, 5]
+        w_range = [int((x - xmin) / voxel_size) for x in x_range]
+        h_range = [int((y - ymin) / voxel_size) for y in y_range]
     for i in range(pred_occ.shape[0]):
         gt_i, pred_i = gt_occ[i].cpu().numpy(), pred_occ[i].cpu().numpy()
         gt_i = gt_to_voxel(gt_i, img_metas) # [volume_w, volume_h, volume_z]
+        if region:
+            pred_i = pred_i[w_range[0]:w_range[1], h_range[0]:h_range[1], :]
+            gt_i = gt_i[w_range[0]:w_range[1], h_range[0]:h_range[1], :]
         mask = (gt_i != 255)
         score = np.zeros((class_num, 3))
         for j in range(class_num):
