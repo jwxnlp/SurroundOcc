@@ -30,19 +30,22 @@ def parse_args():
     )
     #----------------------------------------------------------------------------------------------------------------------------
     parser.add_argument(
-        "--raw_data_dir", type=str, default=r"/mnt/luci-nas/jiangwei/workspace/centerpoint/data/inceptio_lidar/raw_data_invs", help=""
+        "--raw_data_dir", type=str, default=r"/mnt/exterior-perception-cpfs/training_data/innovusion_add_wide/raw_data", help=""
     )
     parser.add_argument(
-        "--occ_dir", type=str, default=r"/mnt/luci-nas/jiangwei/workspace/SurroundOcc/data/invs_2d_occ_v0.0.4/invs_occ_val", help=""
+        "--occ_dir", type=str, default=r"/mnt/luci-nas/jiangwei/workspace/SurroundOcc/data/invs_2d_occ_v0.0.1", help=""
     )
     parser.add_argument(
-        "--save_dir", type=str, default=r"/mnt/luci-nas/jiangwei/workspace/SurroundOcc/data/invs_2d_v0.0.4_val_vis", help=""
+        "--save_dir", type=str, default=r"/mnt/luci-nas/jiangwei/workspace/SurroundOcc/data/invs_2d_v0.0.1_vis", help=""
     )
     parser.add_argument(
-        "--save_video_dir", type=str, default=r"/mnt/luci-nas/jiangwei/workspace/SurroundOcc/data/invs_2d_v0.0.4_val_vis_video", help=""
+        "--save_video_dir", type=str, default=r"/mnt/luci-nas/jiangwei/workspace/SurroundOcc/data/invs_2d_v0.0.1_vis_video", help=""
     )
-    parser.add_argument( # 0b8ac9e8-3c9f-4155-9a96-2dd3b4c0e017 which is used for OGM video visualization is from train set
-        "--lidar_gt_pkl_path", type=str, default=r"/mnt/luci-nas/jiangwei/workspace/centerpoint/data/inceptio_lidar/dataset/invs_v1.0/infos_val_veh_invs_v1.0_02sweeps_withvelo_filter_True.pkl", help=""
+    parser.add_argument(
+        "--gt_data_dir", type=str, default=r"/mnt/luci-nas/jiangwei/workspace/SurroundOcc/data/bev_data_202310/train/small_objects/sm_inv-front_3919", help=""
+    )
+    parser.add_argument(
+        "--split", type=str, default="train", help=""
     )
     
     parser.add_argument(
@@ -52,7 +55,7 @@ def parse_args():
     # multi_processing
     #---------------------------------------------------------------------------------
     parser.add_argument(
-        "--n_proc", type=int, default=1, help="number of processing"
+        "--n_proc", type=int, default=5, help="number of processing"
     )
     return parser.parse_args()
 
@@ -211,6 +214,84 @@ def transform_intrinsic(xyz, intrinsic):
     return xy_pxl
 
 
+def visualize_2d_vision(moment_dir, meta, gt):
+    """"""
+    # resolution of all cams are (1080, 1920, 3)
+    cam_types = [
+        'obstacle',
+        'narrow',
+        'wide', # corresponding image is not download or not exist?
+        'left-fisheye',
+        'right-fisheye',
+        'spherical-left-backward',
+        'spherical-right-backward',
+    ]
+    cam_type_map = {
+        "bbox2d_left_forward"  : "obstacle", # c1
+        "bbox2d_front_fisheye" : "wide", # c2
+        "bbox2d_right_forward" : "narrow", # c3
+        "bbox2d_left_backward" : "spherical-left-backward", # c4
+        "bbox2d_left_fisheye"  : "left-fisheye", # c5
+        "bbox2d_right_backward": "spherical-right-backward", # c6
+        "bbox2d_right_fisheye" : "right-fisheye", # c7
+    }
+    font = cv2.FONT_HERSHEY_SIMPLEX
+    thickness = 3
+    # load images from different cameras
+    img_dict = dict()
+    for cam_type in cam_types:
+        sub_img_path = meta["camera_{}".format(cam_type)]
+        if sub_img_path == "-1":
+            img = np.zeros((1080, 1920, 3), dtype=np.uint8)
+        else:
+            img_path = os.path.join(moment_dir, sub_img_path)
+            img = cv2.imread(img_path)
+        cv2.putText(
+            img, cam_type, (int(img.shape[1]/2)-25*7, 25 * 2),
+            font, 2, (0,0,255), thickness=thickness)
+        img_dict[cam_type] = img
+    # draw 2d gt
+    for object_gt in gt["labels"]:
+        # gt_object_dict["trackId"] = object_gt["track_id"]
+        # gt_object_dict["category"] = object_gt["category"]
+        # gt_object_dict["bbox3d"]["extension"]["x"] = object_gt["ext_x"]
+        # gt_object_dict["bbox3d"]["extension"]["y"] = object_gt['ext_y']
+        # gt_object_dict["bbox3d"]["extension"]["z"] = object_gt['ext_z']
+        # gt_object_dict["bbox3d"]["pose"]["translation"]["x"] = object_gt["cx"]
+        # gt_object_dict["bbox3d"]["pose"]["translation"]["y"] = object_gt["cy"]
+        # gt_object_dict["bbox3d"]["pose"]["translation"]["z"] = object_gt["cz"]
+        # gt_object_dict["bbox3d"]["pose"]["rotationEuler"]["z"] = object_gt["yaw"]
+
+        # gt_object_dict["motion"]["velocity"]["x"] = object_gt["velocity"][0]
+        # gt_object_dict["motion"]["velocity"]["y"] = object_gt["velocity"][1]
+        # gt_object_dict["motion"]["velocity"]["z"] = object_gt["velocity"][2]
+
+        # gt_object_dict["initTimestamp"] = datetime.fromtimestamp(int(timestamp) / 1e9).strftime("%Y-%m-%dT%H:%M:%S.%fZ")
+        for cam_type, mapped_cam_type in cam_type_map.items():
+            x1, y1, x2, y2 = object_gt[cam_type]
+            
+            img_dict[mapped_cam_type]
+            cv2.rectangle(
+                img_dict[mapped_cam_type], 
+                (int(x1), int(y1)), (int(x2), int(y2)), (0,0,255), thickness)
+            cv2.putText(
+                img_dict[mapped_cam_type], "{}:{}".format(object_gt["track_id"], object_gt["category"]), 
+                (int(x1), int(y1)-3), font, 1, (0,0,255), thickness=thickness)
+    row1 = cv2.hconcat([
+        img_dict['spherical-left-backward'], img_dict['obstacle'], 
+        img_dict['narrow'], img_dict['spherical-right-backward']
+        ])
+    row2 = cv2.hconcat([
+        img_dict['left-fisheye'], img_dict['right-fisheye'],
+        img_dict['wide'], np.zeros_like(img_dict['obstacle'])
+        ])
+    whole_img = cv2.vconcat([row1, row2]) 
+    cv2.putText(
+        whole_img, gt["timestamp"], (int(whole_img.shape[1]/2)-25*15, 25 * 2),
+        font, 2, (0,0,255), thickness=thickness)
+    return whole_img
+
+
 def visualize_3d_vision(moment_dir, meta, cam_calib_infos, gt):
     """"""
     # resolution of all cams are (1080, 1920, 3)
@@ -247,28 +328,41 @@ def visualize_3d_vision(moment_dir, meta, cam_calib_infos, gt):
             img, cam_type, (int(img.shape[1]/2)-25*7, 25 * 2),
             font, 2, (0,0,255), thickness=thickness)
         img_dict[cam_type] = img
-    #---------------------------------------------------------
-    n_objs = len(gt['gt_boxes'])
-    for i in range(n_objs):
+    # draw 3d gt
+    for object_gt in gt["labels"]:
+        # gt_object_dict["trackId"] = object_gt["track_id"]
+        # gt_object_dict["category"] = object_gt["category"]
+        # gt_object_dict["bbox3d"]["extension"]["x"] = object_gt["ext_x"]
+        # gt_object_dict["bbox3d"]["extension"]["y"] = object_gt['ext_y']
+        # gt_object_dict["bbox3d"]["extension"]["z"] = object_gt['ext_z']
+        # gt_object_dict["bbox3d"]["pose"]["translation"]["x"] = object_gt["cx"]
+        # gt_object_dict["bbox3d"]["pose"]["translation"]["y"] = object_gt["cy"]
+        # gt_object_dict["bbox3d"]["pose"]["translation"]["z"] = object_gt["cz"]
+        # gt_object_dict["bbox3d"]["pose"]["rotationEuler"]["z"] = object_gt["yaw"]
+
+        # gt_object_dict["motion"]["velocity"]["x"] = object_gt["velocity"][0]
+        # gt_object_dict["motion"]["velocity"]["y"] = object_gt["velocity"][1]
+        # gt_object_dict["motion"]["velocity"]["z"] = object_gt["velocity"][2]
+
+        # gt_object_dict["initTimestamp"] = datetime.fromtimestamp(int(timestamp) / 1e9).strftime("%Y-%m-%dT%H:%M:%S.%fZ")
         color = (0, 0, 255)
         for cam_type, mapped_cam_type in cam_type_map.items():
             if len(cam_calib_infos[mapped_cam_type]) == 0:
                 continue
             if transform_extrinsic(
-                np.array([[gt['gt_boxes'][i][0], gt['gt_boxes'][i][1], gt['gt_boxes'][i][2]]]), 
+                np.array([[object_gt['cx'], object_gt['cy'], object_gt['cz']]]), 
                 cam_calib_infos[mapped_cam_type]["l2c"])[0][2] < 0:
                 continue
             corners = get_3d_box_corner(
-                gt['gt_boxes'][i][0], gt['gt_boxes'][i][1], gt['gt_boxes'][i][2], 
-                gt['gt_boxes'][i][3], gt['gt_boxes'][i][4], gt['gt_boxes'][i][5],
-                gt['gt_boxes'][i][-1])
+                object_gt['cx'], object_gt['cy'], object_gt['cz'], 
+                object_gt['ext_x'], object_gt['ext_y'], object_gt['ext_z'],
+                object_gt['yaw'])
             corners_cam = transform_extrinsic(corners, cam_calib_infos[mapped_cam_type]["l2c"])
             if np.any(corners_cam[:, 2] < 0):
                 continue
             corners_pxl = transform_intrinsic(
                 corners_cam, cam_calib_infos[mapped_cam_type]["intrinsic"])
-
-            txt = "{}: {}".format(gt["gt_track_ids"][i], gt["gt_names"][i])
+            txt = "{}: {}".format(object_gt["track_id"], object_gt["category"])
             # # txt = f"{box['class']},1.00,{box['cx']:.2f},{box['cy']:.2f},{box['yaw']:.2f},{box['v']:.2f}"
             # cat_size = cv2.getTextSize(txt, font, fontsize, thickness)[0]
             # cv2.rectangle(cat_box, (corners_pxl[4][0], corners_pxl[4][1] + thickness),
@@ -282,7 +376,7 @@ def visualize_3d_vision(moment_dir, meta, cam_calib_infos, gt):
                 img_dict[mapped_cam_type], txt, 
                 (corners_pxl[:4, 0].min(), max(corners_pxl[:4, 1].min() - 10, 0)),
                 font, 2, color, thickness=thickness, lineType=cv2.LINE_AA)
-
+            
             cv2.line(img_dict[mapped_cam_type], tuple(corners_pxl[0]), tuple(corners_pxl[1]), 
                 color, thickness, lineType=cv2.LINE_AA)
             cv2.line(img_dict[mapped_cam_type], tuple(corners_pxl[1]), tuple(corners_pxl[2]), 
@@ -320,18 +414,19 @@ def visualize_3d_vision(moment_dir, meta, cam_calib_infos, gt):
         ])
     whole_img = cv2.vconcat([row1, row2])
     cv2.putText(
-        whole_img, gt['token'].split("/")[1], (int(whole_img.shape[1]/2)-25*15, 25 * 2),
-        font, 2, (0,0,255), thickness=thickness)
+        whole_img, gt["timestamp"], (int(whole_img.shape[1]/2)-25*15, 25 * 2),
+        font, 2, (0,0,255), thickness=thickness) 
     return whole_img
+
 
 # ogm functions
 #++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
 def render_2d_ogm(bev_occ_path, colors, render_img_path):
     """
     """
-    voxel_size = [0.5, 0.5, 0.5]
+    voxel_size = [0.1875, 0.1875, 0.2]
     # pc_range = [0, -24, -4, 200, 24, 4]
-    pc_range = [0, -24, -4, 200, 24, 4]
+    pc_range = [0, -24, -1.5, 84, 24, 2.5]
 
     # load ogm
     #--------------------------------------------------------
@@ -350,7 +445,7 @@ def render_2d_ogm(bev_occ_path, colors, render_img_path):
     #----------------------------------------------------------------------------------
     # [W, H, Z] correspond to X-axis, Y-axis, Z-axis
     W, H, Z = [int((pc_range[i+3]-pc_range[i])/voxel_size[i]) for i in range(3)]
-    grid = np.zeros((W, H, fov_voxels.shape[1]-2)) # 0 here means free
+    grid = np.zeros((W, H, fov_voxels.shape[1]-2)) # 0 here means free, cls+vx,vy+min_z,max_z
     grid[fov_voxels[:, 0].astype(int), 
           fov_voxels[:, 1].astype(int)] = fov_voxels[:, 2:]
     
@@ -362,15 +457,30 @@ def render_2d_ogm(bev_occ_path, colors, render_img_path):
                 render_2d_ogm[H-1-i, j] = [255, 255, 255]
             else:
                 render_2d_ogm[H-1-i, j] = colors[int(grid[j, i, 0])][:3][::-1]
+    # draw the infomation of cells
+    # font = cv2.FONT_HERSHEY_SIMPLEX
+    # for i in range(H):
+    #     for j in range(W):
+    #         if grid[j, i, 0] == 1:
+    #             render_2d_ogm[H-1-i, j] = [0,0,0]
+    #             info = "{:.2f},{:.2f},{:.2f},{:.2f}".format(
+    #                 grid[j, i, 1], grid[j, i, 2],
+    #                 grid[j, i, 3], grid[j, i, 4],
+    #             )
+    #             cv2.putText(
+    #                 render_2d_ogm, info, (j, H-1-i),
+    #                 font, 0.5, (0,0,255), thickness=1)
+    #             break
+    # save
     cv2.imwrite(render_img_path, render_2d_ogm)
     return
     
 
 def render_ogm(occ_path, mode, colors, render_img_path):
     """"""
-    voxel_size = 0.5
+    voxel_size = [0.1875, 0.1875, 0.2]
     # pc_range = [0, -24, -4, 200, 24, 4]
-    pc_range = [0, -24, -4, 200, 24, 4]
+    pc_range = [0, -24, -1.5, 84, 24, 2.5]
 
     # load ogm
     #--------------------------------------------------------
@@ -383,14 +493,15 @@ def render_ogm(occ_path, mode, colors, render_img_path):
         fov_voxels = fov_voxels.astype(float)
         # print(np.unique(fov_voxels[:, -1]))
         fov_voxels = fov_voxels[fov_voxels[..., 3] > 0]
-        fov_voxels[:, :3] = (fov_voxels[:, :3] + 0.5) * voxel_size
+        fov_voxels[:, 0] = (fov_voxels[:, 0] + 0.5) * voxel_size[0]
+        fov_voxels[:, 1] = (fov_voxels[:, 1] + 0.5) * voxel_size[1]
+        fov_voxels[:, 2] = (fov_voxels[:, 2] + 0.5) * voxel_size[2]
         fov_voxels[:, 0] += pc_range[0]
         fov_voxels[:, 1] += pc_range[1]
         fov_voxels[:, 2] += pc_range[2]
 
     # visualize
     #---------------------------------------------------------------
-    # voxel_size = voxel_sizes[0]
     figure = mlab.figure(size=(2560, 1440), bgcolor=(1, 1, 1))
     plt_plot_fov = mlab.points3d(
         fov_voxels[:, 0],
@@ -399,7 +510,7 @@ def render_ogm(occ_path, mode, colors, render_img_path):
         fov_voxels[:, 3],
         colormap="viridis",
         # scale_factor=0.95,
-        scale_factor=voxel_size - 0.05*voxel_size,
+        scale_factor=voxel_size[0] - 0.05*voxel_size[0],
         mode="cube",
         opacity=1.0,
         vmin=0,
@@ -419,11 +530,11 @@ def render_ogm(occ_path, mode, colors, render_img_path):
     ).astype(np.uint8)
     mark_points = [[0., 0., 0., 1]]
     for x in [pc_range[0], 0., pc_range[3]]:
-        for y in np.arange(pc_range[1], pc_range[4], voxel_size):
+        for y in np.arange(pc_range[1], pc_range[4], voxel_size[1]):
             point = [x, y, 0., 1]
             mark_points.append(point)
-    for y in [pc_range[1], pc_range[4]]:
-        for x in np.arange(pc_range[0], pc_range[3], voxel_size):
+    for y in [pc_range[1], 0., pc_range[4]]:
+        for x in np.arange(pc_range[0], pc_range[3], voxel_size[0]):
             point = [x, y, 0., 1]
             mark_points.append(point)
     mark_points = np.array(mark_points)
@@ -434,7 +545,7 @@ def render_ogm(occ_path, mode, colors, render_img_path):
         mark_points[:, 3],
         colormap="viridis",
         # scale_factor=0.95,
-        scale_factor=voxel_size,
+        scale_factor=voxel_size[0],
         mode="cube",
         opacity=1.0,
         vmin=0,
@@ -446,8 +557,8 @@ def render_ogm(occ_path, mode, colors, render_img_path):
     # render
     if mode == "bev":
         scene = figure.scene
-        scene.camera.position = [ 100.75131739,  0.78265103, 93.21378558]
-        scene.camera.focal_point = [ 100.75131739,  0.78265103, 92.21378558]
+        scene.camera.position = [ pc_range[3]/2+0.75131739,  0.78265103, pc_range[3]/2+1.21378558]
+        scene.camera.focal_point = [ pc_range[3]/2+0.75131739,  0.78265103, pc_range[3]/2+0.21378558]
         scene.camera.view_angle = 60.0
         scene.camera.view_up = [0., 1., 0.]
         scene.camera.clipping_range = [0.01, 10000.]
@@ -473,7 +584,7 @@ def render_ogm(occ_path, mode, colors, render_img_path):
     return
 
 
-def process(proc_ordinal, args, moment_ids, moment2gts, colors):
+def process(proc_ordinal, args, moment_ids, colors):
     """"""
     for moment_id in tqdm.tqdm(moment_ids):
         moment_dir = os.path.join(args.raw_data_dir, moment_id)
@@ -487,8 +598,13 @@ def process(proc_ordinal, args, moment_ids, moment2gts, colors):
         
         # Load GTs
         #-------------------------------------------------------------
-        gts = moment2gts[moment_id]
-        gts = dict([(gt['token'].split("/")[1], gt) for gt in gts])
+        gt_moment_path = os.path.join(args.gt_data_dir,
+            "labels", "{}.json".format(moment_id))
+        if not os.path.exists(gt_moment_path):
+            raise Exception("ERROR: [ {} ]: Not Exist!".format(gt_moment_path))
+        with open(gt_moment_path) as f:
+            gts = json.load(f)
+        gts = dict([(gt["timestamp"], gt) for gt in gts])
         
         # load meta info dict
         meta_path = os.path.join(moment_dir, "meta.json")
@@ -605,7 +721,12 @@ def process(proc_ordinal, args, moment_ids, moment2gts, colors):
                 
                 resized_vis_render_img = cv2.resize(vis_render_img, (vis_img.shape[1], vis_img.shape[0]))
                 resized_render_2d_ogm_img = cv2.resize(render_2d_ogm_img, (vis_img.shape[1], vis_img.shape[0]))
-                whole_vis_img = cv2.vconcat([vis_img, resized_vis_render_img, resized_render_2d_ogm_img])
+                whole_vis_img = cv2.vconcat([
+                    vis_img, resized_vis_render_img, resized_render_2d_ogm_img])
+                thickness = 3
+                color = (0, 0, 0)
+                cv2.line(whole_vis_img, (0, 1080*4), (1920*4, 1080*4), 
+                    color, thickness, lineType=cv2.LINE_AA)
                 cv2.imwrite(whole_img_path, whole_vis_img)
             else:
                 whole_vis_img = cv2.imread(whole_img_path)
@@ -631,43 +752,25 @@ def main(args):
         ]
     ).astype(np.uint8)
     
-    # load gts
-    #---------------------------------------------------
-    data_split = os.path.basename(args.lidar_gt_pkl_path).split("_")[1]
-    with open(args.lidar_gt_pkl_path, "rb") as f:
-        gts = pickle.load(f)
-    print("--- number of gt elements(lidar frame): {}".format(len(gts)))
+    # read moments whose already have generated occ files
     occ_moment_ids = os.listdir(args.occ_dir)
     print("--- number of occ moment ids: {}".format(len(occ_moment_ids)))
-    # refactor into moment level
-    moment2gts = dict()
-    for gt in tqdm.tqdm(gts):
-        moment_id, timestamp = gt['token'].split("/")
-        if moment_id not in occ_moment_ids:
-            continue
-        if moment_id not in moment2gts:
-            moment2gts[moment_id] = [gt]
-        else:
-            moment2gts[moment_id].append(gt)
-    # sort each gt sequence by timestamp
-    for moment_id in moment2gts:
-        moment2gts[moment_id] = sorted(
-            moment2gts[moment_id], 
-            key=lambda gt: float(gt['token'].split("/")[1]))
-    print("--- number of moments with gts and occ: {}".format(len(moment2gts)))
-
-    moment_lens = [len(moment2gts[m]) for m in moment2gts]
-    statistics = Counter(moment_lens)
-    print("--- statistics of moment's lengths' frequency: ")
-    print(statistics)
-    print("\n")
-    
-    moment_ids = list(moment2gts.keys())
+    gt_list_file_path = os.path.join(
+        args.gt_data_dir, "{}.list".format(args.split))
+    moment_ids = []
+    with open(gt_list_file_path) as f:
+        for line in f: # 3435 moments
+            moment_id = line.strip()
+            if len(moment_id) != 36 or moment_id.count('-') != 4:
+                print("ERROR: [ {} ]: Novalid Moment ID Format!".format(moment_id))
+                continue
+            if moment_id in occ_moment_ids:
+                moment_ids.append(moment_id)
     moment_ids = sorted(moment_ids)
-    print("--- number of moment ids in split {}: {}".format(data_split, len(moment_ids)))
-    
+    print("--- number of moment ids in split {}: {}".format(args.split, len(moment_ids)))
     # moment_ids = ["f8958ed5-2899-4693-a315-6c780afff155"]
-    moment_ids = ["1a7ea4bc-4f8f-4d64-a020-4e4229110479"]
+    # moment_ids = ["08aacca6-7343-49da-8ffe-1ecf04fce93f"]
+    # moment_ids = ["150124a0-fe04-4989-ac0f-9aab65fa4859"]
     
     # initialize save dir
     #---------------------------------------
@@ -687,7 +790,7 @@ def main(args):
             moment_ids_split = moment_ids[i*split:][::-1]
         p = multiprocessing.Process(
             target=process,
-            args=(i, args, moment_ids_split, moment2gts, colors))
+            args=(i, args, moment_ids_split, colors))
         p.start()
         print(f"ID of process p{i}: {p.pid}, {len(moment_ids_split)} moments")
         p_list.append(p)

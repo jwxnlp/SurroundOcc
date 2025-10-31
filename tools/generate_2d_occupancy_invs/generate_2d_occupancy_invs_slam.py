@@ -22,17 +22,16 @@ def parse_args():
     )
     #----------------------------------------------------------------------------------------------------------------------------
     parser.add_argument(
-        "--data_dir", type=str, default=r"/mnt/luci-nas/jiangwei/workspace/SurroundOcc/data/invs_2d_occ_v0.0.4/invs_occ_val", help=""
+        "--data_dir", type=str, default=r"/mnt/luci-nas/jiangwei/workspace/SurroundOcc/data/invs_2d_occ_v0.0.1", help=""
     )
     parser.add_argument(
-        "--raw_data_dir", type=str, default=r"/mnt/luci-nas/jiangwei/workspace/centerpoint/data/inceptio_lidar/raw_data_invs", help=""
+        "--raw_data_dir", type=str, default=r"/mnt/exterior-perception-cpfs/training_data/innovusion_add_wide/raw_data", help=""
     )
     parser.add_argument(
-        "--raw_data_slam_dir", type=str, default=r"/mnt/luci-nas/jiangwei/workspace/SurroundOcc/data/raw_data_invs_slam_v0.0.4", help=""
+        "--raw_data_slam_dir", type=str, default=r"/mnt/luci-nas/jiangwei/workspace/SurroundOcc/data/raw_data_slam", help=""
     )
-
     parser.add_argument(
-        "--lidar_gt_pkl_path", type=str, default=r"/mnt/luci-nas/jiangwei/workspace/centerpoint/data/inceptio_lidar/dataset/invs_v1.0/infos_val_veh_invs_v1.0_02sweeps_withvelo_filter_True.pkl", help=""
+        "--gt_data_dir", type=str, default=r"/mnt/luci-nas/jiangwei/workspace/SurroundOcc/data/bev_data_202310/train/small_objects/sm_inv-front_3919", help=""
     )
 
     #------------------------------------------------
@@ -41,12 +40,6 @@ def parse_args():
     )
     parser.add_argument(
         "--config_path", type=str, default=r"config.yaml", help=""
-    )
-    parser.add_argument(
-        "--max_moment_len", type=int, default=10, help=""
-    )
-    parser.add_argument(
-        "--interval", type=int, default=5, help=""
     )
     parser.add_argument(
         "--to_mesh", action='store_true', default=False, help=""
@@ -60,7 +53,7 @@ def parse_args():
 
     # multi_processing
     parser.add_argument(
-        "--n_proc", type=int, default=1, help="number of processing"
+        "--n_proc", type=int, default=5, help="number of processing"
     )
     parser.add_argument(
         "--gpu_ids", type=str, default="0", help="GPU ids"
@@ -97,6 +90,7 @@ def read_pcd(path, slam=False):
     points = points.astype(np.float32)
     return points
 
+
 def write_pcd(path, points):
     """"""
     points = points.astype(np.float32)
@@ -111,76 +105,80 @@ def write_pcd(path, points):
     pc.save_pcd(path, 'binary_compressed')
     return
 
+
+def parse_gt(object_gts):
+    """"""
+    bboxes_gt = []
+    for object_gt in object_gts:
+        bbox_gt = [
+            object_gt["cx"], object_gt["cy"], object_gt["cz"],
+            object_gt["ext_x"], object_gt["ext_y"], object_gt["ext_z"],
+            object_gt["yaw"], object_gt["velocity"][0], object_gt["velocity"][1],
+            int(object_gt["track_id"])
+        ]
+        bboxes_gt.append(bbox_gt)
+    bboxes_gt = np.array(bboxes_gt)
+    return bboxes_gt
+
+
 def collect_frame_info(
     gt, moment_dir, slam_moment_dir, metas, config, invs_yaml):
     """"""
-    slam_lidar_path = os.path.join(slam_moment_dir, 'lidar_points_slam',
-        os.path.basename(gt['lidar_path']))
+    lidar_name = "{}-NOCOMP.pcd".format(gt["timestamp"])
+    lidar_path = os.path.join(moment_dir, 'lidar_points', lidar_name)
+    slam_lidar_path = os.path.join(slam_moment_dir, 'lidar_points_slam', lidar_name)
     if not os.path.exists(slam_lidar_path):
-        print("ERROR: [ {} ]: Correspondding SLAM Lidar Point Frame is Not Exist!".format(gt['lidar_path']))
+        print("ERROR: [ {} ]: Correspondding SLAM Lidar Point Frame is Not Exist!".format(lidar_path))
         return None, None, None, None, None
 
     # process gts of dynamic part
     #----------------------------------------------------------
-    # gt['gt_boxes'] # [N, 9]
-    # gt['gt_names'] # [N,]
-    # gt['gt_track_ids'] # [N,]
-    # print(gt['gt_names'])
-    # print(gt['gt_track_ids'], gt['gt_track_ids'].dtype)
     moment_id = os.path.basename(moment_dir)
     slam_moment_id = os.path.basename(slam_moment_dir)
     assert slam_moment_id == moment_id, \
-        "ERROR: Expect {}, but {} from SLAM {}".format(moment_id, slam_moment_id, slam_moment_dir)
-    gt_moment_id, timestamp = gt['token'].strip().split("/")
-    assert gt_moment_id == moment_id, \
-        "ERROR: Expect {}, but {} from GT".format(moment_id, gt_moment_id)
+        "ERROR: Expect {}, but {} from {}".format(moment_id, slam_moment_id, slam_moment_dir)
 
     # bbox, cls_id, track_id
     #--------------------------------------------------------------------------------
-    if len(gt['gt_names']) != len(gt['gt_track_ids']) or \
-        len(gt['gt_names']) != len(gt['gt_boxes']) or \
-        len(gt['gt_boxes']) != len(gt['gt_track_ids']):
-        print("ERROR: [ {} ]: Number of Different Arributes of Objects are not Equal!".format(
-            gt['lidar_path']))
-        return None, None, None, None, None
-
     learning_map = invs_yaml['learning_map']
     gt_cls_ids = []
     valid_indices = []
-    for i, name in enumerate(gt['gt_names']):
-        if name not in invs_yaml['labels_reverse']: # it is not right to skip dynamic object of VEHICLES class
-            print("ERROR: [ {} ]: Invalid Class Names!".format(name))
+    for i, object_gt in enumerate(gt["labels"]):
+        if object_gt["category"] not in invs_yaml['labels_reverse']: # it is not right to skip dynamic object of VEHICLES class
+            print("ERROR: [ {} ]: Invalid Class Names!".format(object_gt["category"]))
             continue
-        if name in ['TRAFFIC_CONE_BUCKET', 'ROAD_BARRIER']:
-            print("INFO: [ {} ]: Static Class, Not Process Now!".format(name))
+        if object_gt["category"] in ['TRAFFIC_CONE_BUCKET', 'ROAD_BARRIER', 'TRAFFIC_CONE_STICK']:
+            print("INFO: [ {} ]: Static Class, Not Process Now!".format(object_gt["category"]))
             continue
-        gt_cls_ids.append(invs_yaml['labels_reverse'][name])
+        if object_gt["point_cnt_invs"] <= 0:
+            continue
+        gt_cls_ids.append(invs_yaml['labels_reverse'][object_gt["category"]])
         valid_indices.append(i)
-    if len(valid_indices) != len(gt['gt_names']):
-        gt['gt_names'] = gt['gt_names'][valid_indices]
-        gt['gt_boxes'] = gt['gt_boxes'][valid_indices]
-        gt['gt_track_ids'] = gt['gt_track_ids'][valid_indices]
     
-    if len(gt['gt_names']) == 0:
-        print("ERROR: [ {} ]: Number of Valid Objects is 0!".format(
-            gt['lidar_path']))
+    if len(valid_indices) == 0:
+        print("ERROR: [ {} ]: Number of Valid Objects is 0!".format(gt["timestamp"]))
         return None, None, None, None, None
+    # cx, cy, cz, ext_x, ext_y, ext_z, yaw, vx, vy, track_id
+    bboxes_gt = parse_gt([gt["labels"][index] for index in valid_indices])
     # [cx, cy, cz, ext_x, ext_y, ext_z, vx, vy, yaw]
-    bboxes_gt = gt['gt_boxes'].copy()
+    # bboxes_gt = gt['gt_boxes'].copy()
 
     gt_cls_ids = np.array(gt_cls_ids, dtype=bboxes_gt.dtype).reshape((-1, 1))
     gt_cls_ids = np.vectorize(learning_map.__getitem__)(gt_cls_ids) # nice usage
 
-    gt_track_ids = gt['gt_track_ids'].astype(bboxes_gt.dtype).reshape((-1, 1))
+    # gt_track_ids = gt['gt_track_ids'].astype(bboxes_gt.dtype).reshape((-1, 1))
     # bboxes_gt = np.hstack(
     #     (bboxes_gt[:, :6], bboxes_gt[:, -1:], gt_cls_ids, gt_track_ids)) # -1 corresponds to yaw
+    # bboxes_gt = np.hstack(
+    #     (bboxes_gt[:, :6], bboxes_gt[:, -1:], bboxes_gt[:, -3:-1], gt_cls_ids, gt_track_ids)) # -1 corresponds to yaw
+    # cx, cy, cz, ext_x, ext_y, ext_z, yaw, vx, vy, cls_id, track_id
     bboxes_gt = np.hstack(
-        (bboxes_gt[:, :6], bboxes_gt[:, -1:], bboxes_gt[:, -3:-1], gt_cls_ids, gt_track_ids)) # -1 corresponds to yaw
+        (bboxes_gt[:, :7], bboxes_gt[:, -3:-1], gt_cls_ids, bboxes_gt[:, -1:])) # -1 corresponds to yaw
     
     # get dynamic part of point clouds with semantic
     #----------------------------------------------------------
     pc = read_pcd(os.path.join(moment_dir, 'lidar_points',
-        os.path.basename(gt['lidar_path']))) # [N, 4], 3 index intensity
+        lidar_name)) # [N, 4], 3 index intensity
     # pc[:,3] = invs_yaml['labels_occ_reverse']['other']
     
     # x,y,z --> x,y,z-z_dim/2, buttom center
@@ -196,16 +194,19 @@ def collect_frame_info(
         torch.from_numpy(bboxes_gt[:, :7][np.newaxis, :, :]))
     # cut dynamic object's point cloud
     object_points_list = []
-    j = 0
-    while j < points_in_boxes.shape[-1]:
+    indices = []
+    for j in range(points_in_boxes.shape[-1]):
         object_points_mask = points_in_boxes[0][:,j].bool()
         object_points = pc[object_points_mask] # [N1, 4], 3 index intensity
-
+        if len(object_points) == 0:
+            continue
+        
         semantics = np.ones_like(object_points[:,0:1]) * bboxes_gt[j, -2]
         object_points_semantic = np.concatenate([object_points[:, :3], semantics], axis=1) # [N1, 4], 3 index semantic
 
         object_points_list.append(object_points_semantic)
-        j = j + 1
+        indices.append(j)
+    bboxes_gt = bboxes_gt[indices]
 
     # get semantic of ground in static part
     #--------------------------------------------------------------------------------------------
@@ -223,29 +224,29 @@ def collect_frame_info(
     
     # pose: vcs --> wcs
     #----------------------------------------------------------------------------------------
-    if timestamp in metas:
+    if gt["timestamp"] in metas:
         # pose_path = os.path.join(moment_dir, metas[timestamp]['pose'])
         pose_path = os.path.join(slam_moment_dir, 'ego_pose_slam',
-            os.path.basename(metas[timestamp]['pose']))
+            os.path.basename(metas[gt["timestamp"]]['pose']))
         with open(pose_path) as f:
             line = f.read().strip('\n').split(' ')
         pose = [float(x) for x in line]
         pose = pose[:9]
         # vcs --> wcs
         lidar_ego_pose = {
-            'timestamp': timestamp, 
+            'timestamp': gt["timestamp"], 
             'rotation': [pose[8], pose[5], pose[6], pose[7]], # w,x,y,z format for pyquaterionion
             'translation': [pose[2], pose[3], pose[4]]
         }
     else:
         print("ERROR: [ {} ]: Lidar Timestamp is not in Meta!".format(
-            gt['lidar_path']))
+            gt["timestamp"]))
         return None, None, None, None, None
 
     # calib: scs --> vcs
     #--------------------------------------------------------------------
     lidar_calibrated_sensor = {
-        'timestamp': timestamp,
+        'timestamp': gt["timestamp"],
         'translation': [0., 0., 0.], 
         'rotation': [1., 0., 0., 0.], # w,x,y,z format for pyquaterioion
         'camera_intrinsic': []
@@ -260,6 +261,8 @@ def collect_moment_info(
     valid_num = 0
     valid_gts = []
     for gt in gts:
+        lidar_name = "{}-NOCOMP.pcd".format(gt["timestamp"])
+        lidar_path = os.path.join(moment_dir, 'lidar_points', lidar_name)
         # process gt
         bboxes_gt, object_points_list, pc_static, lidar_ego_pose, lidar_calibrated_sensor = \
             collect_frame_info(gt, moment_dir, slam_moment_dir, metas, config, invs_yaml)
@@ -287,13 +290,13 @@ def collect_moment_info(
             "lidar_calibrated_sensor": lidar_calibrated_sensor,
             "gt_bbox_3d": bboxes_gt[..., :-2], # x, y, buttom_z, x_dim, y_dim, z_dim, yaw, vx, vy
             "converted_object_category": bboxes_gt[..., -2].astype(int).tolist(), # -2 mean cls id
-            "pc_file_name": gt['lidar_path']}
+            "pc_file_name": lidar_path}
         dict_list.append(lidar_dict)
         valid_gts.append(gt)
 
         # save pc with semantic
         pc_scene_with_semantic = np.vstack(object_points_list + [pc_static])
-        pc_file_name = os.path.basename(gt['lidar_path'])
+        pc_file_name = os.path.basename(lidar_path)
         pc_save_path = os.path.join(
             occ_moment_dir, "{}.npy".format(pc_file_name[:-4]))
         np.save(pc_save_path, pc_scene_with_semantic)
@@ -505,13 +508,13 @@ def process(proc_ordinal, gpu_id, args, config, invs_yaml, moment_ids, moment2gt
         if not os.path.exists(occ_moment_dir):
             os.makedirs(occ_moment_dir)
         else:
-            semantic_npy_paths = glob.glob(os.path.join(occ_moment_dir, "*_semantic.npy"))
-            if len(semantic_npy_paths) == 0:
+            npy_paths = glob.glob(os.path.join(occ_moment_dir, "*-NOCOMP.npy"))
+            semantic_npy_paths = glob.glob(os.path.join(occ_moment_dir, "*-NOCOMP_semantic.npy"))
+            if len(npy_paths) != 0 and len(semantic_npy_paths) == len(npy_paths): # todo: check exact number of semantic npy files
+                continue
+            else:
                 shutil.rmtree(occ_moment_dir)
                 os.makedirs(occ_moment_dir)
-            else:
-                continue
-
 
         # load Meta
         #---------------------------------------------------------
@@ -737,6 +740,30 @@ def process(proc_ordinal, gpu_id, args, config, invs_yaml, moment_ids, moment2gt
     return
 
 
+def check_finish(data_dir, raw_data_slam_dir, moment_id):
+    """"""
+    # slam_moment_dir = os.path.join(raw_data_slam_dir, moment_id)
+    # # check slam_moment_dir
+    # num_pcd_files = len(glob.glob(os.path.join(slam_moment_dir, "lidar_points_slam", "*.pcd")))
+    # num_pose_files = len(glob.glob(os.path.join(slam_moment_dir, "ego_pose_slam", "*.txt")))
+    # assert num_pcd_files == num_pose_files, \
+    #     "ERROR: [ {} ]: number of pcd files is not equal to number of ego pose files!".format(
+    #         slam_moment_dir)
+    
+    # check occ_moment_dir
+    #---------------------------------------------------------------------------------
+    occ_moment_dir = os.path.join(data_dir, moment_id)
+    finish = False
+    if os.path.exists(occ_moment_dir):
+        num_occ_paths = len(glob.glob(os.path.join(occ_moment_dir, "*-NOCOMP.npy")))
+        num_semantic_occ_paths = len(glob.glob(os.path.join(occ_moment_dir, "*-NOCOMP_semantic.npy")))
+        crop_scene_paths = glob.glob(os.path.join(occ_moment_dir, "*-NOCOMP_scene_crop.npy"))
+        # judge whether has been done
+        if num_occ_paths != 0 and num_occ_paths == num_semantic_occ_paths:
+            finish = True
+    return finish
+
+
 def main(args):
     """"""
     # initialize save dir
@@ -759,23 +786,37 @@ def main(args):
 
     # load gts
     #---------------------------------------------------
-    with open(args.lidar_gt_pkl_path, "rb") as f:
-        gts = pickle.load(f)
-    print("--- number of gt elements(lidar frame): {}".format(len(gts)))
+    slam_moment_ids = os.listdir(args.raw_data_slam_dir)
+    print("--- number of moment ids in raw_data_slam_dir: {}".format(len(slam_moment_ids)))
+    print("--- five head moment ids: \n", slam_moment_ids[:5])
     
-    # refactor into moment level
-    moment2gts = dict()
-    for gt in tqdm.tqdm(gts):
-        moment_id, timestamp = gt['token'].split("/")
-        if moment_id not in moment2gts:
-            moment2gts[moment_id] = [gt]
+    unfinished_moment_ids = []
+    for moment_id in tqdm.tqdm(slam_moment_ids):
+        occ_moment_dir = os.path.join(args.data_dir, moment_id)
+        if not os.path.exists(occ_moment_dir):
+            print("INFO: [ {} ]: Not Exist!".format(moment_id))
+            unfinished_moment_ids.append(moment_id)
         else:
-            moment2gts[moment_id].append(gt)
-    # sort each gt sequence by timestamp
-    for moment_id in moment2gts:
-        moment2gts[moment_id] = sorted(
-            moment2gts[moment_id], 
-            key=lambda gt: float(gt['token'].split("/")[1]))
+            if check_finish(args.data_dir, args.raw_data_slam_dir, moment_id):
+                print("INFO: [ {} ]: OCC Already Exists!".format(moment_id))
+            else:
+                print("INFO: [ {} ]: Unfinished!".format(moment_id))
+                shutil.rmtree(occ_moment_dir) # clean
+                unfinished_moment_ids.append(moment_id)
+    print("--- number of unfinished moment ids: {}".format(len(unfinished_moment_ids)))
+    
+    # load gts
+    moment2gts = dict()
+    for moment_id in tqdm.tqdm(unfinished_moment_ids):
+        # Load GTs of moment
+        gt_moment_path = os.path.join(args.gt_data_dir,
+            "labels", "{}.json".format(moment_id))
+        if not os.path.exists(gt_moment_path):
+            raise Exception("ERROR: [ {} ]: Not Exist!".format(gt_moment_path))
+        with open(gt_moment_path) as f:
+            gts = json.load(f)
+        moment2gts[moment_id] = sorted(gts, 
+            key=lambda gt: float(gt["timestamp"]))
     print("--- number of moments with gts: {}".format(len(moment2gts)))
 
     moment_lens = [len(moment2gts[mmt]) for mmt in moment2gts]
@@ -787,8 +828,11 @@ def main(args):
     # multiprocessing: consuming
     #----------------------------------------------------------------------
     gpu_ids = list(map(int, args.gpu_ids.split(",")))
-    # moment_ids = list(sorted(moment2gts.keys())) #
-    moment_ids = ["1a7ea4bc-4f8f-4d64-a020-4e4229110479"]
+    moment_ids = list(sorted(moment2gts.keys())) #
+    # moment_ids = ["0caf9a4c-e9de-43e4-ae8f-10862f0e14bc"]
+    # moment_ids = ["150124a0-fe04-4989-ac0f-9aab65fa4859"]
+    # moment_ids = ["8b97da28-799a-4e63-8f42-89efa9e77a49"]
+    
 
     split = len(moment_ids) // args.n_proc
     p_list = []

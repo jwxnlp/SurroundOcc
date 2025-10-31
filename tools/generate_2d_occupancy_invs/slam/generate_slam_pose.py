@@ -13,7 +13,7 @@ def parse_args():
         "--raw_data_dir", type=str, default=r"/mnt/exterior-perception-cpfs/training_data/innovusion_add_wide/raw_data", help=""
     )
     parser.add_argument(
-        "--slam_tool_dir", type=str, default=r"/mnt/luci-nas/jiangwei/bin/loam", help=""
+        "--slam_tool_dir", type=str, default=r"/mnt/luci-nas/jiangwei/bin/invs_slam_loam_058491", help=""
     )
     parser.add_argument(
         "--gt_data_dir", type=str, default=r"/mnt/luci-nas/jiangwei/workspace/SurroundOcc/data/bev_data_202310/train/small_objects/sm_inv-front_3919", help=""
@@ -76,7 +76,8 @@ def process(proc_ordinal, args, moment_ids):
 
         # run lidar SLAM
         #------------------------------------------------------------
-        # export LD_LIBRARY_PATH=/mnt/luci-nas/jiangwei/bin/loam/megatron_libs/
+        # export LD_LIBRARY_PATH=/mnt/luci-nas/jiangwei/bin/loam/libs/
+        os.environ['LD_LIBRARY_PATH'] = os.path.join(args.slam_tool_dir, "libs")
         cmd = "{}/run_loam_evaluator -r {} -o {} -m 7 -n {} -d false".format(
             args.slam_tool_dir, moment_dir, save_moment_dir, num_gt_files)
         
