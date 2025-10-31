@@ -44,16 +44,16 @@ class SpatialCrossAttention(BaseModule):
     """
 
     def __init__(self,
-                 embed_dims=256,
-                 num_cams=2,
-                 pc_range=None,
+                 embed_dims=256, #
+                 num_cams=6,
+                 pc_range=None, # 
                  dropout=0.1,
                  init_cfg=None,
-                 batch_first=False,
+                 batch_first=False, # True
                  deformable_attention=dict(
                      type='MSDeformableAttention3D',
                      embed_dims=256,
-                     num_levels=4),
+                     num_levels=4), #
                  **kwargs
                  ):
         super(SpatialCrossAttention, self).__init__(init_cfg)
@@ -75,17 +75,17 @@ class SpatialCrossAttention(BaseModule):
     
     @force_fp32(apply_to=('query', 'key', 'value', 'query_pos', 'reference_points_cam'))
     def forward(self,
-                query,
-                key,
-                value,
-                residual=None,
-                query_pos=None,
-                key_padding_mask=None,
-                reference_points=None,
-                spatial_shapes=None,
-                reference_points_cam=None,
-                bev_mask=None,
-                level_start_index=None,
+                query, # [bs, hwz, embed_dims]
+                key, # (num_cam, H*W, bs, embed_dims)
+                value, #
+                residual=None, #
+                query_pos=None, #
+                key_padding_mask=None, #
+                reference_points=None, # [bs, 1(i.e. D), Z*H*W, 3]
+                spatial_shapes=None, #
+                reference_points_cam=None, # [num_cam, B, num_query, D, 2]
+                bev_mask=None, # [num_cam, B, num_query, D]
+                level_start_index=None, #
                 flag='encoder',
                 **kwargs):
         """Forward Function of Detr3DCrossAtten.
@@ -132,12 +132,12 @@ class SpatialCrossAttention(BaseModule):
         if query_pos is not None:
             query = query + query_pos
 
-        bs, num_query, _ = query.size()
+        bs, num_query, _ = query.size() # [bs, hwz, embed_dims]
 
-        D = reference_points_cam.size(3)
+        D = reference_points_cam.size(3) # [num_cam, B, num_query, D, 2]
         indexes = []
-        for i, mask_per_img in enumerate(bev_mask):
-            index_query_per_img = mask_per_img[0].sum(-1).nonzero().squeeze(-1)
+        for i, mask_per_img in enumerate(bev_mask): # bev_mask [num_cam, B, num_query, D]
+            index_query_per_img = mask_per_img[0].sum(-1).nonzero().squeeze(-1) # [num_query], default B == 0
             indexes.append(index_query_per_img)
         max_len = max([len(each) for each in indexes])
 
@@ -153,24 +153,29 @@ class SpatialCrossAttention(BaseModule):
                 queries_rebatch[j, i, :len(index_query_per_img)] = query[j, index_query_per_img]
                 reference_points_rebatch[j, i, :len(index_query_per_img)] = reference_points_per_img[j, index_query_per_img]
 
-        num_cams, l, bs, embed_dims = key.shape
+        num_cams, l, bs, embed_dims = key.shape # [num_cam, H*W, bs, embed_dims]
 
         key = key.permute(2, 0, 1, 3).reshape(
-            bs * self.num_cams, l, self.embed_dims)
+            bs * self.num_cams, l, self.embed_dims) # [bs*num_cam, H*W, embed_dims]
         value = value.permute(2, 0, 1, 3).reshape(
-            bs * self.num_cams, l, self.embed_dims)
-
-        queries = self.deformable_attention(query=queries_rebatch.view(bs*self.num_cams, max_len, self.embed_dims), key=key, value=value,
-                                            reference_points=reference_points_rebatch.view(bs*self.num_cams, max_len, D, 2), spatial_shapes=spatial_shapes,
-                                            level_start_index=level_start_index).view(bs, self.num_cams, max_len, self.embed_dims)
+            bs * self.num_cams, l, self.embed_dims) # [bs*num_cam, H*W, embed_dims]
+        # [bs*num_cams, max_len, embed_dims]
+        queries = self.deformable_attention(
+            query=queries_rebatch.view(bs*self.num_cams, max_len, self.embed_dims), 
+            key=key, # [bs*num_cam, H*W, embed_dims]
+            value=value,
+            reference_points=reference_points_rebatch.view(bs*self.num_cams, max_len, D, 2), 
+            spatial_shapes=spatial_shapes,
+            level_start_index=level_start_index # index H*W along levels
+        ).view(bs, self.num_cams, max_len, self.embed_dims)
         for j in range(bs):
             for i, index_query_per_img in enumerate(indexes):
                 slots[j, index_query_per_img] += queries[j, i, :len(index_query_per_img)]
-
-        count = bev_mask.sum(-1) > 0
-        count = count.permute(1, 2, 0).sum(-1)
+        # slots: [bs, hwz, embed_dims]
+        count = bev_mask.sum(-1) > 0 # # bev_mask [num_cam, B, num_query, D]
+        count = count.permute(1, 2, 0).sum(-1) # [B, num_query, num_cam]
         count = torch.clamp(count, min=1.0)
-        slots = slots / count[..., None]
+        slots = slots / count[..., None] # [B, num_query, 1]
         slots = self.output_proj(slots)
 
         return self.dropout(slots) + inp_residual
@@ -203,10 +208,10 @@ class MSDeformableAttention3D(BaseModule):
     """
 
     def __init__(self,
-                 embed_dims=256,
+                 embed_dims=256, #
                  num_heads=8,
-                 num_levels=4,
-                 num_points=8,
+                 num_levels=4, # 1
+                 num_points=8, #
                  im2col_step=64,
                  dropout=0.1,
                  batch_first=True,
@@ -245,8 +250,8 @@ class MSDeformableAttention3D(BaseModule):
         self.num_points = num_points
         self.sampling_offsets = nn.Linear(
             embed_dims, num_heads * num_levels * num_points * 2)
-        self.attention_weights = nn.Linear(embed_dims,
-                                           num_heads * num_levels * num_points)
+        self.attention_weights = nn.Linear(
+            embed_dims, num_heads * num_levels * num_points)
         self.value_proj = nn.Linear(embed_dims, embed_dims)
 
         self.init_weights()
@@ -272,15 +277,15 @@ class MSDeformableAttention3D(BaseModule):
         self._is_init = True
 
     def forward(self,
-                query,
-                key=None,
-                value=None,
+                query, # [bs*num_cams, max_len, embed_dims]
+                key=None, # [bs*num_cam, H*W, embed_dims]
+                value=None, # [bs*num_cam, H*W, embed_dims]
                 identity=None,
                 query_pos=None,
                 key_padding_mask=None,
-                reference_points=None,
-                spatial_shapes=None,
-                level_start_index=None,
+                reference_points=None, # [bs*num_cams, max_len, D, 2], D mean depth, sample point along depthes?
+                spatial_shapes=None, # [num_levels, 2]
+                level_start_index=None, # [num_levels]
                 **kwargs):
         """Forward Function of MultiScaleDeformAttention.
         Args:
@@ -335,14 +340,17 @@ class MSDeformableAttention3D(BaseModule):
         value = self.value_proj(value)
         if key_padding_mask is not None:
             value = value.masked_fill(key_padding_mask[..., None], 0.0)
+        # [bs, num_values, num_heads, dim_per_head]
         value = value.view(bs, num_value, self.num_heads, -1)
+        # [bs, num_query, num_heads * num_levels * num_points * 2]
         sampling_offsets = self.sampling_offsets(query).view(
             bs, num_query, self.num_heads, self.num_levels, self.num_points, 2)
+        # [bs, num_query, num_heads * num_levels * num_points]
         attention_weights = self.attention_weights(query).view(
             bs, num_query, self.num_heads, self.num_levels * self.num_points)
 
         attention_weights = attention_weights.softmax(-1)
-
+        # [bs, num_query, num_heads, num_levels, num_points]
         attention_weights = attention_weights.view(bs, num_query,
                                                    self.num_heads,
                                                    self.num_levels,
@@ -354,14 +362,19 @@ class MSDeformableAttention3D(BaseModule):
             After proejcting, each BEV query has `num_Z_anchors` reference points in each 2D image.
             For each referent point, we sample `num_points` sampling points.
             For `num_Z_anchors` reference points,  it has overall `num_points * num_Z_anchors` sampling points.
+            
+            num_Z_anchors is D?
             """
+            # [num_levels, 2], just change (h, w) to (w, h)
             offset_normalizer = torch.stack(
                 [spatial_shapes[..., 1], spatial_shapes[..., 0]], -1)
 
-            bs, num_query, num_Z_anchors, xy = reference_points.shape
+            bs, num_query, num_Z_anchors, xy = reference_points.shape # [bs(*num_cams), max_len, D, 2], D mean number of anchors per query
+            # [bs, num_query, 1, 1, 1, D, 2]
             reference_points = reference_points[:, :, None, None, None, :, :]
+            # normalize coordinates, [bs, num_query, num_heads, num_levels, num_points, 2]
             sampling_offsets = sampling_offsets / \
-                offset_normalizer[None, None, None, :, None, :]
+                offset_normalizer[None, None, None, :, None, :] # [1, 1, 1, num_levels, 1, 2]
             bs, num_query, num_heads, num_levels, num_all_points, xy = sampling_offsets.shape
             sampling_offsets = sampling_offsets.view(
                 bs, num_query, num_heads, num_levels, num_all_points // num_Z_anchors, num_Z_anchors, xy)
@@ -388,9 +401,14 @@ class MSDeformableAttention3D(BaseModule):
                 MultiScaleDeformableAttnFunction = MultiScaleDeformableAttnFunction_fp32
             else:
                 MultiScaleDeformableAttnFunction = MultiScaleDeformableAttnFunction_fp32
+            # [bs, num_query, embed_dims(i.e. num_heads * dim_per_head)]
             output = MultiScaleDeformableAttnFunction.apply(
-                value, spatial_shapes, level_start_index, sampling_locations,
-                attention_weights, self.im2col_step)
+                value, # [bs, num_values(i.e. H*W), num_heads, dim_per_head]
+                spatial_shapes, # [num_levels, 2]
+                level_start_index, # [num_levels]
+                sampling_locations, # [bs, num_query, num_heads, num_levels, num_all_points, xy]
+                attention_weights, # [bs, num_query, num_heads, num_levels, num_points]
+                self.im2col_step)
         else:
             output = multi_scale_deformable_attn_pytorch(
                 value, spatial_shapes, sampling_locations, attention_weights)

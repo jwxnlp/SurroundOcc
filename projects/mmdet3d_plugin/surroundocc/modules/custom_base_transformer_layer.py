@@ -70,17 +70,17 @@ class MyCustomBaseTransformerLayer(BaseModule):
     """
 
     def __init__(self,
-                 attn_cfgs=None,
+                 attn_cfgs=None, #
                  ffn_cfgs=dict(
                      type='FFN',
-                     embed_dims=256,
-                     feedforward_channels=1024,
-                     num_fcs=2,
-                     ffn_drop=0.,
+                     embed_dims=256, #
+                     feedforward_channels=1024, #
+                     num_fcs=2, #
+                     ffn_drop=0., #
                      act_cfg=dict(type='ReLU', inplace=True),
                  ),
-                 operation_order=None,
-                 norm_cfg=dict(type='LN'),
+                 operation_order=None, #
+                 norm_cfg=dict(type='LN'), #
                  init_cfg=None,
                  batch_first=True,
                  **kwargs):

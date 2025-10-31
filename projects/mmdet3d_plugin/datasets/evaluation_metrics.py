@@ -17,12 +17,15 @@ def voxel_to_vertices(voxel, img_metas, thresh=0.5):
     return vertices
 
 def gt_to_vertices(gt, img_metas):
+    """"""
     gt[:, 0] = (gt[:, 0] + 0.5) * (img_metas['pc_range'][3] - img_metas['pc_range'][0]) /  img_metas['occ_size'][0]  + img_metas['pc_range'][0]
     gt[:, 1] = (gt[:, 1] + 0.5) * (img_metas['pc_range'][4] - img_metas['pc_range'][1]) /  img_metas['occ_size'][1]  + img_metas['pc_range'][1]
     gt[:, 2] = (gt[:, 2] + 0.5) * (img_metas['pc_range'][5] - img_metas['pc_range'][2]) /  img_metas['occ_size'][2]  + img_metas['pc_range'][2]
     return gt
 
 def gt_to_voxel(gt, img_metas):
+    """"""
+    # [volume_w, volume_h, volume_z]
     voxel = np.zeros(img_metas['occ_size'])
     voxel[gt[:, 0].astype(np.int), gt[:, 1].astype(np.int), gt[:, 2].astype(np.int)] = gt[:, 3]
 
@@ -51,22 +54,27 @@ def evaluation_reconstruction(pred_occ, gt_occ, img_metas):
     return np.stack(results, axis=0)
 
 def evaluation_semantic(pred_occ, gt_occ, img_metas, class_num):
+    """
+    args:
+        pred_occ: [bs, volume_w, volume_h, volume_z]
+        gt_occ: [bs, N, 4]
+    """
     results = []
 
     for i in range(pred_occ.shape[0]):
         gt_i, pred_i = gt_occ[i].cpu().numpy(), pred_occ[i].cpu().numpy()
-        gt_i = gt_to_voxel(gt_i, img_metas)
+        gt_i = gt_to_voxel(gt_i, img_metas) # [volume_w, volume_h, volume_z]
         mask = (gt_i != 255)
         score = np.zeros((class_num, 3))
         for j in range(class_num):
-            if j == 0: #class 0 for geometry IoU
-                score[j][0] += ((gt_i[mask] != 0) * (pred_i[mask] != 0)).sum()
+            if j == 0: #class 0 for geometry IoU, occupied class
+                score[j][0] += ((gt_i[mask] != 0) * (pred_i[mask] != 0)).sum() # occupied TP
                 score[j][1] += (gt_i[mask] != 0).sum()
                 score[j][2] += (pred_i[mask] != 0).sum()
             else:
-                score[j][0] += ((gt_i[mask] == j) * (pred_i[mask] == j)).sum()
-                score[j][1] += (gt_i[mask] == j).sum()
-                score[j][2] += (pred_i[mask] == j).sum()
+                score[j][0] += ((gt_i[mask] == j) * (pred_i[mask] == j)).sum() # TP
+                score[j][1] += (gt_i[mask] == j).sum() # num_gt_j
+                score[j][2] += (pred_i[mask] == j).sum() # num_pred_j
 
         results.append(score)
-    return np.stack(results, axis=0)
+    return np.stack(results, axis=0) # [bs, num_class, 3]

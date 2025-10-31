@@ -30,18 +30,18 @@ except ImportError: # py3k
 class OccHead(nn.Module): 
     def __init__(self,
                  *args,
-                 transformer_template=None,
-                 num_classes=17,
-                 volume_h=200,
-                 volume_w=200,
-                 volume_z=16,
-                 upsample_strides=[1, 2, 1, 2],
-                 out_indices=[0, 2, 4, 6],
-                 conv_input=None,
-                 conv_output=None,
-                 embed_dims=None,
-                 img_channels=None,
-                 use_semantic=True,
+                 transformer_template=None, #
+                 num_classes=17, # 4
+                 volume_h=200, #
+                 volume_w=200, #
+                 volume_z=16, #
+                 upsample_strides=[1, 2, 1, 2], # [1,2,1,2,1,2,1]
+                 out_indices=[0, 2, 4, 6], # [0, 2, 4, 6]
+                 conv_input=None, #
+                 conv_output=None, #
+                 embed_dims=None, #
+                 img_channels=None, # [512, 512, 512]
+                 use_semantic=True, # True
                  **kwargs):
         super(OccHead, self).__init__()
         self.conv_input = conv_input
@@ -200,7 +200,7 @@ class OccHead(nn.Module):
 
             _, _, C, H, W = mlvl_feats[i].shape
             view_features = self.transfer_conv[i](mlvl_feats[i].reshape(bs*num_cam, C, H, W)).reshape(bs, num_cam, -1, H, W)
-
+            # [bs, hwz, embed_dims]
             volume_embed_i = self.transformer[i](
                 [view_features],
                 volume_queries,
@@ -217,7 +217,8 @@ class OccHead(nn.Module):
             volume_h = self.volume_h[i]
             volume_w = self.volume_w[i]
             volume_z = self.volume_z[i]
-
+            # can volume_embed be reshaped like this?, in conv3d in 2D-2-3D transformation
+            # [bs, embed_dims, volume_w, volume_h, volume_z]
             volume_embed_reshape_i = volume_embed[i].reshape(bs, volume_z, volume_h, volume_w, -1).permute(0, 4, 3, 2, 1)
             
             volume_embed_reshape.append(volume_embed_reshape_i)
@@ -237,13 +238,14 @@ class OccHead(nn.Module):
 
         occ_preds = []
         for i in range(len(outputs)):
+            # [bs, num_classes, volume_w, volume_h, volume_z]
             occ_pred = self.occ[i](outputs[i])
             occ_preds.append(occ_pred)
 
        
         outs = {
-            'volume_embed': volume_embed,
-            'occ_preds': occ_preds,
+            'volume_embed': volume_embed, # after 2D-3D, before 3D fpn, list of 3 elements # [bs, hwz, embed_dims]
+            'occ_preds': occ_preds, # a list of 4 tensors with shape: [bs, num_classes, volume_w, volume_h, volume_z], from top to bottom
         }
 
         return outs
@@ -275,7 +277,7 @@ class OccHead(nn.Module):
     
         else:
             # list of 4 torch.Tensor with shape [B, n_cls, y, x, z], [B, n_cls, H, W, Z]
-            pred = preds_dicts['occ_preds']
+            # pred = preds_dicts['occ_preds']
             
             criterion = nn.CrossEntropyLoss(
                 ignore_index=255, reduction="mean"
@@ -287,7 +289,9 @@ class OccHead(nn.Module):
 
                 pred = preds_dicts['occ_preds'][i]
                 ratio = 2**(len(preds_dicts['occ_preds']) - 1 - i)
-                
+                # gt_occ: [bs, N, 4]
+                # [bs, num_classes, volume_w, volume_h, volume_z]
+                # gt: [bs, volume_w, volume_h, volume_z]
                 gt = multiscale_supervision(gt_occ.clone(), ratio, preds_dicts['occ_preds'][i].shape)
 
                 loss_occ_i = (criterion(pred, gt.long()) + sem_scal_loss(pred, gt.long()) + geo_scal_loss(pred, gt.long()))

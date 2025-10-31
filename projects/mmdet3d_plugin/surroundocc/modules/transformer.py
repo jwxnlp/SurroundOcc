@@ -36,10 +36,10 @@ class PerceptionTransformer(BaseModule):
 
     def __init__(self,
                  num_feature_levels=4,
-                 num_cams=2,
+                 num_cams=6,
                  two_stage_num_proposals=300,
-                 encoder=None,
-                 embed_dims=256,
+                 encoder=None, #
+                 embed_dims=256, #
                  use_cams_embeds=True,
                  rotate_center=[100, 100],
                  **kwargs):
@@ -84,15 +84,15 @@ class PerceptionTransformer(BaseModule):
     @auto_fp16(apply_to=('mlvl_feats', 'volume_queries'))
     def forward(
             self,
-            mlvl_feats,
-            volume_queries,
-            volume_h,
-            volume_w,
-            volume_z,
-            **kwargs):
+            mlvl_feats, # [view_features]
+            volume_queries, # hwz x embed_dims
+            volume_h, #
+            volume_w, #
+            volume_z, #
+            **kwargs): # img_metas
 
         bs = mlvl_feats[0].size(0)
-        volume_queries = volume_queries.unsqueeze(1).repeat(1, bs, 1)
+        volume_queries = volume_queries.unsqueeze(1).repeat(1, bs, 1) # [hwz, bs, embed_dims]
 
        
 
@@ -106,7 +106,7 @@ class PerceptionTransformer(BaseModule):
             if self.use_cams_embeds:
                 feat = feat + self.cams_embeds[:, None, None, :].to(feat.dtype)
             feat = feat + self.level_embeds[None,
-                                        None, lvl:lvl + 1, :].to(feat.dtype)
+                                        None, lvl:lvl + 1, :].to(feat.dtype) # bug: lvl is always zero
             spatial_shapes.append(spatial_shape)
             feat_flatten.append(feat)
 
@@ -119,10 +119,10 @@ class PerceptionTransformer(BaseModule):
         feat_flatten = feat_flatten.permute(
             0, 2, 1, 3)  # (num_cam, H*W, bs, embed_dims)
 
-
+        # [bs, hwz, embed_dims]
         volume_embed = self.encoder(
-                volume_queries,
-                feat_flatten,
+                volume_queries, # [hwz, bs, embed_dims]
+                feat_flatten, # (num_cam, H*W, bs, embed_dims)
                 feat_flatten,
                 volume_h=volume_h,
                 volume_w=volume_w,

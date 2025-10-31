@@ -68,7 +68,14 @@ class Grid(object):
 
 
 class GridMask(nn.Module):
-    def __init__(self, use_h, use_w, rotate = 1, offset=False, ratio = 0.5, mode=0, prob = 1.):
+    def __init__(self, 
+                 use_h, #
+                 use_w, #
+                 rotate = 1, #
+                 offset=False, #
+                 ratio = 0.5, #
+                 mode=0, # 1
+                 prob = 1.): # 0.7
         super(GridMask, self).__init__()
         self.use_h = use_h
         self.use_w = use_w
@@ -79,8 +86,10 @@ class GridMask(nn.Module):
         self.st_prob = prob
         self.prob = prob
         self.fp16_enable = False
+    
     def set_prob(self, epoch, max_epoch):
         self.prob = self.st_prob * epoch / max_epoch #+ 1.#0.5
+    
     @auto_fp16()
     def forward(self, x):
         if np.random.rand() > self.prob or not self.training:

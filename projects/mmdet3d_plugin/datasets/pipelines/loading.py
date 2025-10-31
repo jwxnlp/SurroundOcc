@@ -28,6 +28,7 @@ class LoadOccupancy(object):
             occ = np.load(results['occ_path']+'.npy') # [N, 4]
         else:
             occ = np.load(results['occ_path'])
+        # voxel index coordinates
         occ = occ.astype(np.float32)
         
         # class 0 is 'ignore' class

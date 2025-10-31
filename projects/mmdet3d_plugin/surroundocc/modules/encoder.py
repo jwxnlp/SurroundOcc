@@ -53,6 +53,7 @@ class OccEncoder(TransformerLayerSequence):
     @staticmethod
     def get_reference_points(H, W, Z, bs=1, device='cuda', dtype=torch.float):
         """Get the reference points used in SCA and TSA.
+        the reference points are in normalized coordinates.
         Args:
             H, W, Z: spatial shape of volume.
             device (obj:`device`): The device where
@@ -68,54 +69,59 @@ class OccEncoder(TransformerLayerSequence):
                             device=device).view(1, 1, W).expand(Z, H, W) / W
         ys = torch.linspace(0.5, H - 0.5, H, dtype=dtype,
                             device=device).view(1, H, 1).expand(Z, H, W) / H
-        ref_3d = torch.stack((xs, ys, zs), -1)
-        ref_3d = ref_3d.permute(3, 0, 1, 2).flatten(1).permute(1, 0)
-        ref_3d = ref_3d[None, None].repeat(bs, 1, 1, 1)
+        ref_3d = torch.stack((xs, ys, zs), -1) # [Z, H, W, 3]
+        ref_3d = ref_3d.permute(3, 0, 1, 2).flatten(1).permute(1, 0) # [Z*H*W, 3]
+        ref_3d = ref_3d[None, None].repeat(bs, 1, 1, 1) # [bs, 1, Z*H*W, 3(xyz)]
         return ref_3d
 
 
     # This function must use fp32!!!
     @force_fp32(apply_to=('reference_points', 'img_metas'))
     def point_sampling(self, reference_points, pc_range,  img_metas):
-
+        """project 3d reference points to image space.
+        args:
+            reference_points: [bs, 1, Z*H*W, 3(xyz)], normalized coordinates
+            pc_range: list, [xmin, ymin, zmin, xmax, ymax, zmax]
+        """
         lidar2img = []
         for img_meta in img_metas:
             lidar2img.append(img_meta['lidar2img'])
-        lidar2img = np.asarray(lidar2img)
+        lidar2img = np.asarray(lidar2img) # [bs, N, 4, 4]
         lidar2img = reference_points.new_tensor(lidar2img)  # (B, N, 4, 4)
         reference_points = reference_points.clone()
-
+        # normal coordinates to vcs
         reference_points[..., 0:1] = reference_points[..., 0:1] * \
             (pc_range[3] - pc_range[0]) + pc_range[0]
         reference_points[..., 1:2] = reference_points[..., 1:2] * \
             (pc_range[4] - pc_range[1]) + pc_range[1]
         reference_points[..., 2:3] = reference_points[..., 2:3] * \
             (pc_range[5] - pc_range[2]) + pc_range[2]
-
+        # converted to homogeneous coordinates
         reference_points = torch.cat(
             (reference_points, torch.ones_like(reference_points[..., :1])), -1)
-
+        # [1, B, Z*H*W, 4(xyz1)]
         reference_points = reference_points.permute(1, 0, 2, 3)
-        D, B, num_query = reference_points.size()[:3]
+        D, B, num_query = reference_points.size()[:3] # what the D means?
         num_cam = lidar2img.size(1)
-
+        # [1, B, N_views, Z*H*W, 4(xyz1), 1]
         reference_points = reference_points.view(
             D, B, 1, num_query, 4).repeat(1, 1, num_cam, 1, 1).unsqueeze(-1)
-
+        # [D, B, N_views, Z*H*W, 4, 4]
         lidar2img = lidar2img.view(
             1, B, num_cam, 1, 4, 4).repeat(D, 1, 1, num_query, 1, 1)
-
+        # [D, B, N_views, Z*H*W, 4]
         reference_points_cam = torch.matmul(lidar2img.to(torch.float32),
                                             reference_points.to(torch.float32)).squeeze(-1)
         eps = 1e-5
 
         volume_mask = (reference_points_cam[..., 2:3] > eps)
+        # [D, B, N_views, Z*H*W, 2]
         reference_points_cam = reference_points_cam[..., 0:2] / torch.maximum(
             reference_points_cam[..., 2:3], torch.ones_like(reference_points_cam[..., 2:3]) * eps)
 
-        reference_points_cam[..., 0] /= img_metas[0]['img_shape'][0][1]
-        reference_points_cam[..., 1] /= img_metas[0]['img_shape'][0][0]
-
+        reference_points_cam[..., 0] /= img_metas[0]['img_shape'][0][1] # W of image
+        reference_points_cam[..., 1] /= img_metas[0]['img_shape'][0][0] # H of image
+        # [D, B, N_views, Z*H*W, 1]
         volume_mask = (volume_mask & (reference_points_cam[..., 1:2] > 0.0)
                     & (reference_points_cam[..., 1:2] < 1.0)
                     & (reference_points_cam[..., 0:1] < 1.0)
@@ -126,22 +132,22 @@ class OccEncoder(TransformerLayerSequence):
             volume_mask = volume_mask.new_tensor(
                 np.nan_to_num(volume_mask.cpu().numpy()))
 
-        reference_points_cam = reference_points_cam.permute(2, 1, 3, 0, 4) #num_cam, B, num_query, D, 3
-        volume_mask = volume_mask.permute(2, 1, 3, 0, 4).squeeze(-1)
+        reference_points_cam = reference_points_cam.permute(2, 1, 3, 0, 4) # [num_cam, B, num_query, D, 2]
+        volume_mask = volume_mask.permute(2, 1, 3, 0, 4).squeeze(-1) # [num_cam, B, num_query, D]
 
         return reference_points_cam, volume_mask
 
     @auto_fp16()
     def forward(self,
-                volume_query,
-                key,
-                value,
+                volume_query, # [hwz, bs, embed_dims]
+                key, # (num_cam, H*W, bs, embed_dims)
+                value, #
                 *args,
-                volume_h=None,
-                volume_w=None,
-                volume_z=None,
-                spatial_shapes=None,
-                level_start_index=None,
+                volume_h=None, #
+                volume_w=None, #
+                volume_z=None, #
+                spatial_shapes=None, #
+                level_start_index=None, #
                 **kwargs):
         """Forward function for `TransformerDecoder`.
         Args:
@@ -162,18 +168,19 @@ class OccEncoder(TransformerLayerSequence):
 
         output = volume_query
         intermediate = []
-
+        # [bs, 1(i.e. D), Z*H*W, 3]
         ref_3d = self.get_reference_points(
                     volume_h, volume_w, volume_z, bs=volume_query.size(1),  device=volume_query.device, dtype=volume_query.dtype)
-
+        # [num_cam, B, num_query, D, 2], [num_cam, B, num_query, D]
         reference_points_cam, volume_mask = self.point_sampling(
             ref_3d, self.pc_range, kwargs['img_metas'])
 
 
         # (num_query, bs, embed_dims) -> (bs, num_query, embed_dims)
-        volume_query = volume_query.permute(1, 0, 2)
+        volume_query = volume_query.permute(1, 0, 2) # [bs, hwz, embed_dims]
 
         for lid, layer in enumerate(self.layers):
+            # query: [bs, hwz, embed_dims]
             output = layer(
                 volume_query,
                 key,
@@ -188,7 +195,7 @@ class OccEncoder(TransformerLayerSequence):
                 reference_points_cam=reference_points_cam,
                 bev_mask=volume_mask,
                 **kwargs)
-
+            
             volume_query = output
             if self.return_intermediate:
                 intermediate.append(output)
@@ -222,12 +229,12 @@ class OccLayer(MyCustomBaseTransformerLayer):
     """
 
     def __init__(self,
-                 attn_cfgs,
-                 feedforward_channels,
-                 embed_dims,
-                 ffn_dropout=0.0,
-                 operation_order=None,
-                 conv_num=1,
+                 attn_cfgs, # 
+                 feedforward_channels, #
+                 embed_dims, #
+                 ffn_dropout=0.0, #
+                 operation_order=None, #
+                 conv_num=1, # 2
                  act_cfg=dict(type='ReLU', inplace=True),
                  norm_cfg=dict(type='LN'),
                  ffn_num_fcs=2,
@@ -264,23 +271,23 @@ class OccLayer(MyCustomBaseTransformerLayer):
         #    ['self_attn', 'norm', 'cross_attn', 'ffn'])
 
     def forward(self,
-                query,
-                key=None,
-                value=None,
+                query, # [bs, hwz, embed_dims]
+                key=None, # (num_cam, H*W, bs, embed_dims)
+                value=None, #
                 query_pos=None,
                 key_pos=None,
                 attn_masks=None,
                 query_key_padding_mask=None,
                 key_padding_mask=None,
-                ref_3d=None,
-                volume_h=None,
-                volume_w=None,
-                volume_z=None,
-                reference_points_cam=None,
+                ref_3d=None, # [bs, 1(i.e. D), Z*H*W, 3]
+                volume_h=None, #
+                volume_w=None, #
+                volume_z=None, #
+                reference_points_cam=None, # [num_cam, B, num_query, D, 2]
                 mask=None,
-                spatial_shapes=None,
-                level_start_index=None,
-                **kwargs):
+                spatial_shapes=None, #
+                level_start_index=None, #
+                **kwargs): # bev_mask=volume_mask [num_cam, B, num_query, D]
         """Forward function for `TransformerDecoderLayer`.
 
         **kwargs contains some specific arguments of attentions.
@@ -333,11 +340,14 @@ class OccLayer(MyCustomBaseTransformerLayer):
         for layer in self.operation_order:
             # temporal self attention
             if layer == 'conv':
+                # query: [bs, hwz, embed_dims]
                 bs = query.shape[0]
                 identity = query
+                # [bs, embed_dims, volume_w, volume_h, volume_z], xyz 3D convolution
                 query = query.reshape(bs, volume_z, volume_h, volume_w, -1).permute(0, 4, 3, 2, 1)
                 for i in range(len(self.deblock)):
                     query = self.deblock[i](query)
+                # [bs, volume_z, volume_h, volume_w, embed_dims]
                 query = query.permute(0, 4, 3, 2, 1).reshape(bs, volume_z*volume_h*volume_w, -1)
                 query = query + identity
     
@@ -347,25 +357,27 @@ class OccLayer(MyCustomBaseTransformerLayer):
 
             # spaital cross attention
             elif layer == 'cross_attn':
+                # [bs, hwz, embed_dims]
                 query = self.attentions[attn_index](
-                    query,
-                    key,
-                    value,
+                    query, # [bs, hwz, embed_dims]
+                    key, # (num_cam, H*W, bs, embed_dims)
+                    value, #
                     identity if self.pre_norm else None,
                     query_pos=query_pos,
                     key_pos=key_pos,
-                    reference_points=ref_3d,
-                    reference_points_cam=reference_points_cam,
+                    reference_points=ref_3d, # [bs, 1(i.e. D), Z*H*W, 3]
+                    reference_points_cam=reference_points_cam, # [num_cam, B, num_query, D, 2]
                     mask=mask,
                     attn_mask=attn_masks[attn_index],
                     key_padding_mask=key_padding_mask,
                     spatial_shapes=spatial_shapes,
                     level_start_index=level_start_index,
-                    **kwargs)
+                    **kwargs) # bev_mask=volume_mask [num_cam, B, num_query, D]
                 attn_index += 1
                 identity = query
 
             elif layer == 'ffn':
+                # [bs, hwz, embed_dims]
                 query = self.ffns[ffn_index](
                     query, identity if self.pre_norm else None)
                 ffn_index += 1

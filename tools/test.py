@@ -49,6 +49,7 @@ def parse_args():
         help='evaluation metrics, which depends on the dataset, e.g., "bbox",'
         ' "segm", "proposal" for COCO, and "mAP", "recall" for PASCAL VOC')
     parser.add_argument('--show', action='store_true', help='show results')
+    # add for counting flops
     parser.add_argument('--flops', action='store_true', help='compute flops')
     parser.add_argument(
         '--show-dir', help='directory where results will be saved')
@@ -260,10 +261,11 @@ def main():
                 'You may need to check if all ops are supported and verify that the '
                 'flops computation is correct.')
             return
-
+        # a list of num_dataset elements with shape [num_class, 3]
         outputs = custom_multi_gpu_test(model, data_loader, args.tmpdir,
                                         args.gpu_collect, args.is_vis)
-    
+        
+    # is_vis is true for inference
     if args.is_vis:
         return
 

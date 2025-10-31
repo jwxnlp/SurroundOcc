@@ -7,7 +7,7 @@ def multiscale_supervision(gt_occ, ratio, gt_shape):
     '''
     change ground truth shape as (B, W, H, Z) for each level supervision
     '''
-
+    # zero for free class?
     gt = torch.zeros([gt_shape[0], gt_shape[2], gt_shape[3], gt_shape[4]]).to(gt_occ.device).type(torch.float) 
     for i in range(gt.shape[0]):
         coords = gt_occ[i][:, :3].type(torch.long) // ratio
@@ -16,7 +16,11 @@ def multiscale_supervision(gt_occ, ratio, gt_shape):
     return gt
 
 def geo_scal_loss(pred, ssc_target, semantic=True):
-
+    """
+    args:
+        pred: [bs, num_classes, volume_w, volume_h, volume_z]
+        ssc_target: [bs, volume_w, volume_h, volume_z]
+    """
     # Get softmax probabilities
     if semantic:
         pred = F.softmax(pred, dim=1)
@@ -28,9 +32,10 @@ def geo_scal_loss(pred, ssc_target, semantic=True):
     nonempty_probs = 1 - empty_probs
 
     # Remove unknown voxels
-    mask = ssc_target != 255
-    nonempty_target = ssc_target != 0
-    nonempty_target = nonempty_target[mask].float()
+    mask = ssc_target != 255 # [bs, volume_w, volume_h, volume_z]
+    nonempty_target = ssc_target != 0 # [bs, volume_w, volume_h, volume_z]
+    nonempty_target = nonempty_target[mask].float() # [N,]
+    # prection does not need to include 255, but gt needs
     nonempty_probs = nonempty_probs[mask]
     empty_probs = empty_probs[mask]
 
@@ -46,6 +51,11 @@ def geo_scal_loss(pred, ssc_target, semantic=True):
 
 
 def sem_scal_loss(pred, ssc_target):
+    """
+    args:
+        pred: [bs, num_classes, volume_w, volume_h, volume_z]
+        ssc_target: [bs, volume_w, volume_h, volume_z]
+    """
     # Get softmax probabilities
     pred = F.softmax(pred, dim=1)
     loss = 0
@@ -59,8 +69,8 @@ def sem_scal_loss(pred, ssc_target):
 
         # Remove unknown voxels
         target_ori = ssc_target
-        p = p[mask]
-        target = ssc_target[mask]
+        p = p[mask] # [N,], probability of i of voxels(!=255)
+        target = ssc_target[mask] # [N,], gt of voxels(!=255)
 
         completion_target = torch.ones_like(target)
         completion_target[target != i] = 0

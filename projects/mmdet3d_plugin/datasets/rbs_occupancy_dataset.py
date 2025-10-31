@@ -21,6 +21,7 @@ class RbsOccDataset(Custom3DDataset):
 
     This datset only add camera intrinsics and extrinsics to the results.
     """
+    CLASSES = ('vehicle', 'ground', 'other') # 3 classes
 
     def __init__(self, 
                 occ_size, 
@@ -29,10 +30,9 @@ class RbsOccDataset(Custom3DDataset):
                 use_semantic=False, 
                 classes=None, 
                 # overlap_test=False,
-
+                #---------------------------
                 pipeline=None,
                 data_root=None,
-                # classes=None,
                 load_interval=1, #
                 with_velocity=True, #
                 modality=None,
@@ -150,18 +150,18 @@ class RbsOccDataset(Custom3DDataset):
                 else:
                     lidar2cam_r = np.linalg.inv(cam_info['sensor2lidar_rotation'])
                     lidar2cam_t = cam_info['sensor2lidar_translation'] @ lidar2cam_r.T
-                    lidar2cam_rt = np.eye(4)
+                    lidar2cam_rt = np.eye(4) # transpose Format, row mode
                     lidar2cam_rt[:3, :3] = lidar2cam_r.T
-                    lidar2cam_rt[3, :3] = -lidar2cam_t
+                    lidar2cam_rt[3, :3] = -lidar2cam_t 
                 intrinsic = cam_info['cam_intrinsic']
                 viewpad = np.eye(4)
                 viewpad[:intrinsic.shape[0], :intrinsic.shape[1]] = intrinsic
 
-                lidar2img_rt = (viewpad @ lidar2cam_rt.T)
+                lidar2img_rt = (viewpad @ lidar2cam_rt.T) # no transpose format, column
 
                 lidar2img_rts.append(lidar2img_rt)
                 cam_intrinsics.append(viewpad)
-                lidar2cam_rts.append(lidar2cam_rt.T)
+                lidar2cam_rts.append(lidar2cam_rt.T) # cancel transpose format, column
 
             input_dict.update(
                 dict(
@@ -272,10 +272,10 @@ class RbsOccDataset(Custom3DDataset):
 
 
     def evaluate(self,
-                 results,
-                 metric='bbox',
+                 results, # a list of num_dataset elements with shape [num_class, 3]
+                 metric='bbox', # 'bbox'
                  logger=None,
-                 jsonfile_prefix=None,
+                 jsonfile_prefix=None, #
                  result_names=['pts_bbox'],
                  show=False,
                  out_dir=None,
@@ -308,7 +308,7 @@ class RbsOccDataset(Custom3DDataset):
             class_num = len(self.class_names) + 1
             for i, name in enumerate(self.class_names):
                 class_names[i + 1] = self.class_names[i]
-            
+            # [num_dataset, num_classes, 3], why mean?
             results = np.stack(results, axis=0).mean(0)
             mean_ious = []
             

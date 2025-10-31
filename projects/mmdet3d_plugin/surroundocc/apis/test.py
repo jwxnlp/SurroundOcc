@@ -77,6 +77,7 @@ def custom_multi_gpu_test(model, data_loader, tmpdir=None, gpu_collect=False, is
             # encode mask results
             if isinstance(result, dict):
                 if 'evaluation' in result.keys():
+                    # extend, [bs, num_class, 3]--> a list of bs elements [num_classes, 3]
                     occ_results.extend(result['evaluation'])
                     batch_size = len(result['evaluation'])
             
@@ -102,15 +103,17 @@ def custom_multi_gpu_test(model, data_loader, tmpdir=None, gpu_collect=False, is
 
 
 def collect_results_cpu(result_part, size, tmpdir=None):
+    """
+    args:
+        result_part: a list of tensor [num_classes, 3]
+    """
     rank, world_size = get_dist_info()
     # create a tmp dir if it is not specified
     if tmpdir is None:
         MAX_LEN = 512
         # 32 is whitespace
-        dir_tensor = torch.full((MAX_LEN, ),
-                                32,
-                                dtype=torch.uint8,
-                                device='cuda')
+        dir_tensor = torch.full(
+            (MAX_LEN, ), 32, dtype=torch.uint8, device='cuda')
         if rank == 0:
             mmcv.mkdir_or_exist('.dist_test')
             tmpdir = tempfile.mkdtemp(dir='.dist_test')
@@ -142,6 +145,7 @@ def collect_results_cpu(result_part, size, tmpdir=None):
         for res in part_list:  
             ordered_results.extend(list(res))
         # the dataloader may pad some samples
+        # [size, num_class, 3]
         ordered_results = ordered_results[:size]
         # remove tmp dir
         shutil.rmtree(tmpdir)
