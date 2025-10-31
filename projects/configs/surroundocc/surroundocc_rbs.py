@@ -14,7 +14,7 @@ use_semantic = True
 
 
 img_norm_cfg = dict(
-    mean=[103.530, 116.280, 123.675], std=[1.0, 1.0, 1.0], to_rgb=False)
+    mean=[103.530, 116.280, 123.675], std=[1.0, 1.0, 1.0], to_rgb=False) # std is 1.0
 
 class_names =  ['vehicle', 'ground', 'other']
 
@@ -39,7 +39,7 @@ model = dict(
     use_semantic=use_semantic,
     img_backbone=dict(
        type='ResNet',
-       depth=50,
+       depth=101,
        num_stages=4,
        out_indices=(1,2,3),
        frozen_stages=1,
@@ -73,10 +73,11 @@ model = dict(
         use_semantic=use_semantic,
         transformer_template=dict(
             type='PerceptionTransformer',
-            embed_dims=_dim_,
+            embed_dims=_dim_, # index
+            # num_cams=6, # set the number of input cameras
             encoder=dict(
                 type='OccEncoder',
-                num_layers=_num_layers_,
+                num_layers=_num_layers_, # index
                 pc_range=point_cloud_range,
                 return_intermediate=False,
                 transformerlayers=dict(
@@ -87,19 +88,20 @@ model = dict(
                             pc_range=point_cloud_range,
                             deformable_attention=dict(
                                 type='MSDeformableAttention3D',
-                                embed_dims=_dim_,
-                                num_points=_num_points_,
+                                embed_dims=_dim_, # index
+                                num_points=_num_points_, # index， number of sampling offsets
                                 num_levels=1),
-                            embed_dims=_dim_,
+                            embed_dims=_dim_, # index
+                            # num_cams=6, # set the number of input cameras
                         )
                     ],
-                    feedforward_channels=_ffn_dim_,
+                    feedforward_channels=_ffn_dim_, # index
                     ffn_dropout=0.1,
-                    embed_dims=_dim_,
+                    embed_dims=_dim_, # index
                     conv_num=2,
                     operation_order=('cross_attn', 'norm',
                                      'ffn', 'norm', 'conv')))),
-),
+        ),
 )
 
 dataset_type = 'RbsOccDataset'
@@ -108,13 +110,13 @@ file_client_args = dict(backend='disk')
 
 
 train_pipeline = [
-    dict(type='LoadMultiViewImageFromFiles', to_float32=True),
-    dict(type='PhotoMetricDistortionMultiViewImage'),
-    dict(type='LoadOccupancy', use_semantic=use_semantic),
-    dict(type='NormalizeMultiviewImage', **img_norm_cfg),
-    dict(type='PadMultiViewImage', size_divisor=32),
-    dict(type='DefaultFormatBundle3D', class_names=class_names, with_label=False),
-    dict(type='CustomCollect3D', keys=['img', 'gt_occ'])
+    dict(type='LoadMultiViewImageFromFiles', to_float32=True), # mmdet3d
+    dict(type='PhotoMetricDistortionMultiViewImage'), # randomly swap bgr channels
+    dict(type='LoadOccupancy', use_semantic=use_semantic), # plugin
+    dict(type='NormalizeMultiviewImage', **img_norm_cfg), # plugin
+    dict(type='PadMultiViewImage', size_divisor=32), # plugin
+    dict(type='DefaultFormatBundle3D', class_names=class_names, with_label=False), # mmdet3d
+    dict(type='CustomCollect3D', keys=['img', 'gt_occ']) # plugin, gt_occ not DC
 ]
 
 test_pipeline = [
@@ -187,7 +189,7 @@ total_epochs = 48
 evaluation = dict(interval=1, pipeline=test_pipeline)
 
 runner = dict(type='EpochBasedRunner', max_epochs=total_epochs)
-# load_from = 'ckpts/r101_dcn_fcos3d_pretrain.pth'
+load_from = 'ckpts/r101_dcn_fcos3d_pretrain.pth'
 log_config = dict(
     interval=50,
     hooks=[
