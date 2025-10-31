@@ -326,51 +326,48 @@ def visualize_3d_vision(moment_dir, meta, cam_calib_infos, gt):
 
 # ogm functions
 #++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
-def generate_2d_ogm(occ_path, colors, render_img_path):
-    """"""
-    voxel_size = 0.5
+def render_2d_ogm(bev_occ_path, colors, render_img_path):
+    """
+    """
+    voxel_size = [0.5, 0.5, 0.5]
     # pc_range = [0, -24, -4, 200, 24, 4]
     pc_range = [0, -24, -4, 200, 24, 4]
 
     # load ogm
     #--------------------------------------------------------
-    occ_name = os.path.basename(occ_path)
-    
-    fov_voxels = np.load(occ_path)
+    bev_occ_name = os.path.basename(bev_occ_path)
+    # [N, 7], x_index,y_index+cls+vx,vy+min_z,max_z
+    fov_voxels = np.load(bev_occ_path)
     # fov_voxels = fov_voxels.astype(float)
     # # print(np.unique(fov_voxels[:, -1]))
-    fov_voxels = fov_voxels[fov_voxels[..., 3] > 0] # 0 here means ignore
+    # fov_voxels = fov_voxels[fov_voxels[..., 3] > 0] # 0 here means ignore
     # fov_voxels[:, :3] = (fov_voxels[:, :3] + 0.5) * voxel_size
     # fov_voxels[:, 0] += pc_range[0]
     # fov_voxels[:, 1] += pc_range[1]
     # fov_voxels[:, 2] += pc_range[2]
+    print("+" * 70)
+    print("--- Render 2D: ", np.unique(fov_voxels[:, 2]))
     
     # generate 2d ogm of the BEV view from 3D occupancy
     #----------------------------------------------------------------------------------
     # [W, H, Z] correspond to X-axis, Y-axis, Z-axis
-    occ_size = [int((pc_range[i+3]-pc_range[i])/voxel_size) for i in range(3)]
-    voxel = np.zeros(occ_size) # 0 here means free
-    voxel[fov_voxels[:, 0].astype(int), 
-          fov_voxels[:, 1].astype(int), 
-          fov_voxels[:, 2].astype(int)] = fov_voxels[:, 3]
-    W, H, Z = occ_size
+    W, H, Z = [int((pc_range[i+3]-pc_range[i])/voxel_size[i]) for i in range(3)]
+    grid = np.zeros((W, H, fov_voxels.shape[1]-2)) # 0 here means free
+    grid[fov_voxels[:, 0].astype(int), 
+          fov_voxels[:, 1].astype(int)] = fov_voxels[:, 2:]
+    
     render_2d_ogm = np.zeros((H, W, 3), dtype=np.uint8) # 96, 400
     # print("+" * 70)
     for i in range(H):
         for j in range(W):
-            indices = np.where((voxel[j, i, :] > 0))[0]
-            if len(indices) == 0:
-                # render_2d_ogm[H-1-i, j] = colors[0][:3][::-1]
+            if grid[j, i, 0] == 0:
                 render_2d_ogm[H-1-i, j] = [255, 255, 255]
             else:
-                render_2d_ogm[H-1-i, j] = colors[int(voxel[j, i, indices.max()])][:3][::-1]
-
+                render_2d_ogm[H-1-i, j] = colors[int(grid[j, i, 0])][:3][::-1]
     cv2.imwrite(render_img_path, render_2d_ogm)
     return
     
-    
-    
-    
+
 def render_ogm(occ_path, mode, colors, render_img_path):
     """"""
     voxel_size = 0.5
@@ -544,10 +541,15 @@ def process(proc_ordinal, args, moment_ids, moment2gts, colors):
             
             # render 2d ogm
             #----------------------------------------------------------------------
+            bev_occ_path = os.path.join(
+                os.path.dirname(occ_path),
+                "{}-NOCOMP_bev_ogm.npy".format(lidar_timestamp))
+            if not os.path.exists(bev_occ_path):
+                raise Exception("ERROR: [ {} ]: Not Exists ".format(bev_occ_path))
             render_img_path = os.path.join(
                     save_moment_dir, "{}-NOCOMP_2d_ogm.jpg".format(lidar_timestamp))
             if not os.path.exists(render_img_path):
-                generate_2d_ogm(occ_path, colors, render_img_path)
+                render_2d_ogm(bev_occ_path, colors, render_img_path)
     
             # load and write into video
             render_2d_ogm_img = cv2.imread(render_img_path)

@@ -172,8 +172,10 @@ def collect_frame_info(
     gt_cls_ids = np.vectorize(learning_map.__getitem__)(gt_cls_ids) # nice usage
 
     gt_track_ids = gt['gt_track_ids'].astype(bboxes_gt.dtype).reshape((-1, 1))
+    # bboxes_gt = np.hstack(
+    #     (bboxes_gt[:, :6], bboxes_gt[:, -1:], gt_cls_ids, gt_track_ids)) # -1 corresponds to yaw
     bboxes_gt = np.hstack(
-        (bboxes_gt[:, :6], bboxes_gt[:, -1:], gt_cls_ids, gt_track_ids)) # -1 corresponds to yaw
+        (bboxes_gt[:, :6], bboxes_gt[:, -1:], bboxes_gt[:, -3:-1], gt_cls_ids, gt_track_ids)) # -1 corresponds to yaw
     
     # get dynamic part of point clouds with semantic
     #----------------------------------------------------------
@@ -283,7 +285,7 @@ def collect_moment_info(
             "lidar_pc": lidar_pc.points, # [4, N]
             "lidar_ego_pose": lidar_ego_pose,
             "lidar_calibrated_sensor": lidar_calibrated_sensor,
-            "gt_bbox_3d": bboxes_gt[..., :7], # x, y, buttom_z, x_dim, y_dim, z_dim, yaw
+            "gt_bbox_3d": bboxes_gt[..., :-2], # x, y, buttom_z, x_dim, y_dim, z_dim, yaw, vx, vy
             "converted_object_category": bboxes_gt[..., -2].astype(int).tolist(), # -2 mean cls id
             "pc_file_name": gt['lidar_path']}
         dict_list.append(lidar_dict)
@@ -304,6 +306,59 @@ def collect_moment_info(
         lidar_calibrated_sensor0 = None
     return dict_list, valid_gts, lidar_ego_pose0, lidar_calibrated_sensor0
 
+
+def generate_2d_ogm(fov_voxels, pc_range, voxel_size):
+    """
+    args:
+        fov_voxels: [N, 6], x,y,z,cls,vx,vy
+    return:
+        array: [N, 5], cls+vx,vy+min_z,max_z
+    """
+    # fov_voxels = fov_voxels.astype(float)
+    # # print(np.unique(fov_voxels[:, -1]))
+    fov_voxels = fov_voxels[fov_voxels[..., 3] > 0] # 0 here means ignore
+    # fov_voxels[:, :3] = (fov_voxels[:, :3] + 0.5) * voxel_size
+    # fov_voxels[:, 0] += pc_range[0]
+    # fov_voxels[:, 1] += pc_range[1]
+    # fov_voxels[:, 2] += pc_range[2]
+    
+    # generate 2d ogm of the BEV view from 3D occupancy
+    #----------------------------------------------------------------------------------
+    # [W, H, Z] correspond to X-axis, Y-axis, Z-axis
+    W, H, Z = [int((pc_range[i+3]-pc_range[i])/voxel_size[i]) for i in range(3)]
+    voxel = np.zeros((W, H, Z, fov_voxels.shape[1]-3)) # 0 here means free, every voxel contains cls,vx,vy
+    voxel[fov_voxels[:, 0].astype(int), 
+          fov_voxels[:, 1].astype(int), 
+          fov_voxels[:, 2].astype(int)] = fov_voxels[:, 3:]
+    
+    fov_voxels_bev = np.zeros((W, H, 1+2+2)) # 96, 400, 0 here means free, cls+vx,vy+min_z,max_z
+    max_z_thresh = 2.5
+    min_z_thresh = -0.5
+    max_z_voxel_index = int((max_z_thresh-pc_range[2])/voxel_size[2])
+    min_z_voxel_index = int((min_z_thresh-pc_range[2])/voxel_size[2])
+    for i in range(W):
+        for j in range(H):
+            indices = np.where((voxel[i, j, :, 0] > 0))[0] # indices of occupied voxels
+            indices = indices[(indices <= max_z_voxel_index) & (indices >= min_z_voxel_index)]
+            if len(indices) == 0:
+                # render_2d_ogm[H-1-i, j] = colors[0][:3][::-1]
+                fov_voxels_bev[i, j] = [0, np.nan, np.nan, np.nan, np.nan]
+            else:
+                fov_voxels_bev[i, j] = [
+                    voxel[i, j, indices.max(), 0],
+                    voxel[i, j, indices.max(), 1],
+                    voxel[i, j, indices.max(), 2],
+                    pc_range[2] + (indices.min() + 0.5) * voxel_size[2],
+                    pc_range[2] + (indices.max() + 0.5) * voxel_size[2]
+                ]
+    
+    bev_indices = np.stack(np.where((fov_voxels_bev[:, :, 0] > 0))).T # [N, 2]
+    bev_attributes = fov_voxels_bev[bev_indices[:,0], bev_indices[:,1]] # [N, 5]
+    bev_indices = bev_indices.astype(np.float64)
+    bev_indices = np.ascontiguousarray(bev_indices)
+    bev_ogm = np.concatenate([
+        bev_indices, bev_attributes], axis=1) # [N, 7]
+    return bev_ogm
 
 #+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
 import chamfer
@@ -432,12 +487,7 @@ def process(proc_ordinal, gpu_id, args, config, invs_yaml, moment_ids, moment2gt
     voxel_size = config['voxel_size']
     pc_range = config['pc_range']
     occ_size = config['occ_size']
-    # bf0fddef-c74d-4779-9a3f-d751de14e64c/2d_3d_bounding_box/1670932171100204544.json
-    # for moment_id, gts in moment2gts.items():
     for moment_id in tqdm.tqdm(moment_ids):
-        # if moment_id != "1a7ea4bc-4f8f-4d64-a020-4e4229110479":
-        #     continue
-
         # load GTs
         #------------------------------------------------------------
         gts = moment2gts[moment_id]
@@ -490,29 +540,17 @@ def process(proc_ordinal, gpu_id, args, config, invs_yaml, moment_ids, moment2gt
         lidar_pc_list = [lidar_dict['lidar_pc'] for lidar_dict in dict_list]
         lidar_pc = np.concatenate(lidar_pc_list, axis=1).T # [N, 4]
 
-        # pc_save_path = os.path.join(
-        #     occ_moment_dir, "{}_static_ego0.npy".format(moment_id))
-        # np.save(pc_save_path, lidar_pc) 
-        # pc_save_path = os.path.join(
-        #     occ_moment_dir, "{}_static_ego0.pcd".format(moment_id))
-        # write_pcd(pc_save_path, lidar_pc)
-        # exit(-1)
-
         ################## concatenate all object segments (including non-key frames)  ########################
-        object_token_zoo = []
-        object_semantic = []
+        object_token2semantic = dict()
         for lidar_dict in dict_list:
             for i,object_token in enumerate(lidar_dict['object_tokens']):
-                if object_token not in object_token_zoo:
-                    if (lidar_dict['object_points_list'][i].shape[0] > 0):
-                        object_token_zoo.append(object_token)
-                        object_semantic.append(lidar_dict['converted_object_category'][i])
-                    else:
-                        continue
-        print("--- object_token_zoo: {}".format(object_token_zoo))
+                if object_token not in object_token2semantic and \
+                    lidar_dict['object_points_list'][i].shape[0] > 0:
+                    object_token2semantic[object_token] = lidar_dict['converted_object_category'][i]
+        print("--- object_token2semantic: {}".format(object_token2semantic))
         
         object_points_dict = {}
-        for query_object_token in object_token_zoo:
+        for query_object_token in object_token2semantic:
             object_points_dict[query_object_token] = []
             for lidar_dict in dict_list:
                 for i, object_token in enumerate(lidar_dict['object_tokens']):
@@ -526,14 +564,8 @@ def process(proc_ordinal, gpu_id, args, config, invs_yaml, moment_ids, moment2gt
                             object_points_dict[query_object_token].append(rotated_object_points) # object coordinates with orgin in bottom center
                     else:
                         continue
-            object_points_dict[query_object_token] = np.concatenate(object_points_dict[query_object_token],
-                                                             axis=0) # [N, 3]
-
-        object_points_vertice = []
-        for key in object_points_dict.keys():
-            point_cloud = object_points_dict[key]
-            object_points_vertice.append(point_cloud[:,:3])
-        
+            object_points_dict[query_object_token] = np.concatenate(
+                object_points_dict[query_object_token], axis=0) # [N, 3]
         # print('object finish')
         
         # generate occ
@@ -556,51 +588,44 @@ def process(proc_ordinal, gpu_id, args, config, invs_yaml, moment_ids, moment2gt
             point_cloud = lidar_pc_i.points.T[:,:3]
             if args.with_semantic:        
                 point_cloud_with_semantic = lidar_pc_i.points.T[:,:4]
+                point_cloud_with_semantic = np.concatenate(
+                    [point_cloud_with_semantic, np.zeros_like(point_cloud_with_semantic[:, :2])], axis=1) # add velocity
 
             gt_bbox_3d = lidar_dict['gt_bbox_3d']
             locs = gt_bbox_3d[:,0:3] # x, y, bottom_z
             dims = gt_bbox_3d[:,3:6]
             rots = gt_bbox_3d[:,6:7] # [N, 1]
+            vels = gt_bbox_3d[:,7:9] # [N, 2]
 
             ################## bbox placement ##############
             object_points_list = []
             object_semantic_list = []
             for j, object_token in enumerate(lidar_dict['object_tokens']):
-                for k, object_token_in_zoo in enumerate(object_token_zoo):
-                    if object_token==object_token_in_zoo:
-                        points = object_points_vertice[k]
-                        # from object coordinates to lidar coordinates(i.e. vcs)
-                        Rot = Rotation.from_euler('z', rots[j], degrees=False)
-                        rotated_object_points = Rot.apply(points)
-                        points = rotated_object_points + locs[j] # [N, 3], 
-                        if points.shape[0] >= 5: # if number of points is too small, then not crop object points using gt_bbox_3d
-                            # [b, num_point, num_box]
-                            points_in_boxes = points_in_boxes_cpu(
-                                torch.from_numpy(points[:, :3][np.newaxis, :, :]),
-                                torch.from_numpy(gt_bbox_3d[j:j+1][np.newaxis, :]))
-                            points = points[points_in_boxes[0,:,0].bool()]
+                points = object_points_dict[object_token]
+                # from object coordinates to lidar coordinates(i.e. vcs)
+                Rot = Rotation.from_euler('z', rots[j], degrees=False)
+                rotated_object_points = Rot.apply(points)
+                points = rotated_object_points + locs[j] # [N, 3], 
+                if points.shape[0] >= 5: # if number of points is too small, then not crop object points using gt_bbox_3d
+                    # [b, num_point, num_box]
+                    points_in_boxes = points_in_boxes_cpu(
+                        torch.from_numpy(points[:, :3][np.newaxis, :, :]),
+                        torch.from_numpy(gt_bbox_3d[j:j+1, :7][np.newaxis, :]))
+                    points = points[points_in_boxes[0,:,0].bool()]
 
-                        object_points_list.append(points)
-                        semantics = np.ones_like(points[:,0:1]) * object_semantic[k]
-                        object_semantic_list.append(np.concatenate([points[:, :3], semantics], axis=1))
+                object_points_list.append(points)
+                semantics = np.ones_like(points[:,0:1]) * object_token2semantic[object_token]
+                object_vels = np.tile(vels[j:j+1], (points.shape[0], 1))
+                object_semantic_list.append(np.concatenate([points[:, :3], semantics, object_vels], axis=1))
             
             ############## concate into whole scene in single lidar frame #################
-            try: # avoid concatenate an empty array
-                temp = np.concatenate(object_points_list)
-                scene_points = np.concatenate([point_cloud, temp]) # background and foreground
-            except:
-                scene_points = point_cloud
-
+            scene_points = np.concatenate([point_cloud] + object_points_list) # background and foreground
             if args.with_semantic:
-                try:
-                    temp = np.concatenate(object_semantic_list)
-                    scene_semantic_points = np.concatenate([point_cloud_with_semantic, temp])
-
-                    # pc_save_path = os.path.join(
-                    #     occ_moment_dir, "{}_scene.npy".format(pc_file_name[:-4]))
-                    # np.save(pc_save_path, scene_semantic_points)
-                except:
-                    scene_semantic_points = point_cloud_with_semantic
+                scene_semantic_points = np.concatenate([point_cloud_with_semantic] + object_semantic_list) # [N, 6], x,y,z,cls,vx,vy
+                # save scene
+                # pc_save_path = os.path.join(
+                #     occ_moment_dir, "{}_scene.npy".format(pc_file_name[:-4]))
+                # np.save(pc_save_path, scene_semantic_points)
 
             ################## remain points with a spatial range ##############
             mask = (scene_points[:, 0] > pc_range[0]) & (scene_points[:, 0] < pc_range[3]) \
@@ -627,10 +652,6 @@ def process(proc_ordinal, gpu_id, args, config, invs_yaml, moment_ids, moment2gt
                     & (scene_points[:, 1] > pc_range[1]) & (scene_points[:, 1] < pc_range[4]) \
                     & (scene_points[:, 2] > pc_range[2]) & (scene_points[:, 2] < pc_range[5])
                 scene_points = scene_points[mask]
-
-            # create 2D OGM from coustruction pillars from scene
-            #++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
-            
             
             # create 3D OGM from scene
             # +++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
@@ -645,14 +666,12 @@ def process(proc_ordinal, gpu_id, args, config, invs_yaml, moment_ids, moment2gt
             voxel[pcd_np[:, 0], pcd_np[:, 1], pcd_np[:, 2]] = 1 # background and foregroud
 
             ################## convert voxel coordinates to LiDAR system  ##############
-            gt_ = voxel
-            x = np.linspace(0, gt_.shape[0] - 1, gt_.shape[0])
-            y = np.linspace(0, gt_.shape[1] - 1, gt_.shape[1])
-            z = np.linspace(0, gt_.shape[2] - 1, gt_.shape[2])
-            X, Y, Z = np.meshgrid(x, y, z, indexing='ij')
-            # [W, H, Z, 3], W,H,Z correspond to x,y,z axises
-            vv = np.stack([X, Y, Z], axis=-1)
-            fov_voxels = vv[gt_ > 0]
+            fov_voxels = np.stack(np.where((voxel > 0))).T
+            # dtype of fov_voxels is the key, if int, then it will cause errors
+            fov_voxels = fov_voxels.astype(np.float64)
+            # This is key, if not using np.ascontiguousarray, even fov_voxels_another == fov_voxels,
+            # chamfer_dist will produce different results, because their memories are not same
+            fov_voxels = np.ascontiguousarray(fov_voxels)
             # from voxel index coordinates to lidar coordinates(i.e. vcs)
             # fov_voxels[:, :3] = (fov_voxels[:, :3] + 0.5) * voxel_size
             fov_voxels[:, 0] = (fov_voxels[:, 0] + 0.5) * voxel_size[0]
@@ -660,7 +679,7 @@ def process(proc_ordinal, gpu_id, args, config, invs_yaml, moment_ids, moment2gt
             fov_voxels[:, 2] = (fov_voxels[:, 2] + 0.5) * voxel_size[2]
             fov_voxels[:, 0] += pc_range[0]
             fov_voxels[:, 1] += pc_range[1]
-            fov_voxels[:, 2] += pc_range[2]        
+            fov_voxels[:, 2] += pc_range[2]      
 
             if args.with_semantic:
                 ################## remain points with a spatial range  ##############
@@ -678,28 +697,46 @@ def process(proc_ordinal, gpu_id, args, config, invs_yaml, moment_ids, moment2gt
                 # if 3d surface reconstruction is used , then fov_voxels are dense
                 # dense and sparse correspond to number of occupied voxels
                 dense_voxels = fov_voxels # [N, 3], fov_voxels have been converted to Lidar system
-                sparse_voxels_semantic = scene_semantic_points # [M, 4]
+                sparse_voxels_semantic = scene_semantic_points # [M, 6], x,y,z,cls,vx,vy add trk_id to index related attributes
 
                 x = torch.from_numpy(dense_voxels).cuda().unsqueeze(0).float() # [1, N, 3]
                 y = torch.from_numpy(sparse_voxels_semantic[:,:3]).cuda().unsqueeze(0).float() # [1, M, 3]
                 d1, d2, idx1, idx2 = chamfer.forward(x,y) # [1, N], [1, M], [1, N], [1, M]
                 indices = idx1[0].cpu().numpy()
+                
+                dense_semantic = sparse_voxels_semantic[:, 3:][np.array(indices)]
+                dense_voxels_with_semantic = np.concatenate(
+                    [fov_voxels, dense_semantic], axis=1) # [N, 6], x,y,z,cls,vx,vy
 
-
-                dense_semantic = sparse_voxels_semantic[:, 3][np.array(indices)]
-                dense_voxels_with_semantic = np.concatenate([fov_voxels, dense_semantic[:, np.newaxis]], axis=1) # [N, 4]
-
+                
                 # to voxel coordinate
-                pcd_np = dense_voxels_with_semantic
+                pcd_np = dense_voxels_with_semantic[:, :3]
                 pcd_np[:, 0] = (pcd_np[:, 0] - pc_range[0]) / voxel_size[0]
                 pcd_np[:, 1] = (pcd_np[:, 1] - pc_range[1]) / voxel_size[1]
                 pcd_np[:, 2] = (pcd_np[:, 2] - pc_range[2]) / voxel_size[2]
-                dense_voxels_with_semantic = np.floor(pcd_np).astype(int)
-
+                dense_voxels_with_semantic[:, :3] = np.floor(pcd_np).astype(int)
+                print("+" * 70)
+                print("--- 3D: ", np.unique(dense_voxels_with_semantic[:, 3]))
+                
+                # save
                 pc_save_path = os.path.join(
                     occ_moment_dir, "{}_semantic.npy".format(pc_file_name[:-4]))
                 np.save(pc_save_path, dense_voxels_with_semantic)
-            
+                
+                # generate BEV 2D OGM from 3D OGM
+                #---------------------------------------------------------------
+                bev_ogm = generate_2d_ogm(
+                    dense_voxels_with_semantic, pc_range, voxel_size) # [N, 7]
+                # print("+" * 70)
+                print("--- 2D: ", np.unique(bev_ogm[:, 2]))
+                # exit(-1)
+                # save
+                pc_save_path = os.path.join(
+                    occ_moment_dir, "{}_bev_ogm.npy".format(pc_file_name[:-4]))
+                np.save(pc_save_path, bev_ogm)
+                
+                
+
             i = i + 1
     return
 
@@ -754,8 +791,8 @@ def main(args):
     # multiprocessing: consuming
     #----------------------------------------------------------------------
     gpu_ids = list(map(int, args.gpu_ids.split(",")))
-    moment_ids = list(sorted(moment2gts.keys())) #
-    # moment_ids = ["1a7ea4bc-4f8f-4d64-a020-4e4229110479"]
+    # moment_ids = list(sorted(moment2gts.keys())) #
+    moment_ids = ["1a7ea4bc-4f8f-4d64-a020-4e4229110479"]
 
     split = len(moment_ids) // args.n_proc
     p_list = []
