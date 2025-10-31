@@ -345,8 +345,6 @@ def render_2d_ogm(bev_occ_path, colors, render_img_path):
     # fov_voxels[:, 0] += pc_range[0]
     # fov_voxels[:, 1] += pc_range[1]
     # fov_voxels[:, 2] += pc_range[2]
-    print("+" * 70)
-    print("--- Render 2D: ", np.unique(fov_voxels[:, 2]))
     
     # generate 2d ogm of the BEV view from 3D occupancy
     #----------------------------------------------------------------------------------

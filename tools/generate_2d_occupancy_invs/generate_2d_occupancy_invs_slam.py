@@ -307,7 +307,9 @@ def collect_moment_info(
     return dict_list, valid_gts, lidar_ego_pose0, lidar_calibrated_sensor0
 
 
-def generate_2d_ogm(fov_voxels, pc_range, voxel_size):
+def generate_2d_ogm(
+    fov_voxels, pc_range, voxel_size,
+    max_z_thresh=2.5, min_z_thresh=-1.5):
     """
     args:
         fov_voxels: [N, 6], x,y,z,cls,vx,vy
@@ -332,8 +334,6 @@ def generate_2d_ogm(fov_voxels, pc_range, voxel_size):
           fov_voxels[:, 2].astype(int)] = fov_voxels[:, 3:]
     
     fov_voxels_bev = np.zeros((W, H, 1+2+2)) # 96, 400, 0 here means free, cls+vx,vy+min_z,max_z
-    max_z_thresh = 2.5
-    min_z_thresh = -0.5
     max_z_voxel_index = int((max_z_thresh-pc_range[2])/voxel_size[2])
     min_z_voxel_index = int((min_z_thresh-pc_range[2])/voxel_size[2])
     for i in range(W):
@@ -715,8 +715,6 @@ def process(proc_ordinal, gpu_id, args, config, invs_yaml, moment_ids, moment2gt
                 pcd_np[:, 1] = (pcd_np[:, 1] - pc_range[1]) / voxel_size[1]
                 pcd_np[:, 2] = (pcd_np[:, 2] - pc_range[2]) / voxel_size[2]
                 dense_voxels_with_semantic[:, :3] = np.floor(pcd_np).astype(int)
-                print("+" * 70)
-                print("--- 3D: ", np.unique(dense_voxels_with_semantic[:, 3]))
                 
                 # save
                 pc_save_path = os.path.join(
@@ -727,9 +725,7 @@ def process(proc_ordinal, gpu_id, args, config, invs_yaml, moment_ids, moment2gt
                 #---------------------------------------------------------------
                 bev_ogm = generate_2d_ogm(
                     dense_voxels_with_semantic, pc_range, voxel_size) # [N, 7]
-                # print("+" * 70)
-                print("--- 2D: ", np.unique(bev_ogm[:, 2]))
-                # exit(-1)
+                
                 # save
                 pc_save_path = os.path.join(
                     occ_moment_dir, "{}_bev_ogm.npy".format(pc_file_name[:-4]))
