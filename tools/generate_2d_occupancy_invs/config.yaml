@@ -1,0 +1,9 @@
+'depth': 10
+'min_density': 0.1
+'n_threads': -1
+'downsample': False
+'voxel_size': [0.5, 0.5, 0.5]
+'max_nn': 20
+'pc_range':  [0, -24, -4, 200, 24, 4] # [xmin, ymin, zmin, xmax, ymax, zmax]
+'occ_size':  [400, 96, 16]
+'self_range': [6.0, 4.0, 6.0]
