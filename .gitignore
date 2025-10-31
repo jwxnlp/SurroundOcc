@@ -1,9 +1,13 @@
 __pycache__/
 .vscode/
+.empty/
+.dist_test/
 .vscode-root/
 *.py[cod]
 
 /data
+/assets
+/docs
 /ckpts
 /work_dirs
 /*visual_dir*
