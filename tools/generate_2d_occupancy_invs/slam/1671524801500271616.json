@@ -1,0 +1,402 @@
+{
+    "beat": {
+        "id": "3f35d544-f2ee-48cc-bdfa-cfa80a9a7a2e",
+        "missionId": "c9e354f9-d9bf-464a-bd90-cdaff2f79267",
+        "momentId": "1a7ea4bc-4f8f-4d64-a020-4e4229110479",
+        "syncedTimestamp": "2022-12-20T08:26:41.500271616Z"
+    },
+    "annotationSuccess": true,
+    "offsetStartTime": "-499728384",
+    "offsetEndTime": "6499728384",
+    "frameAnnotations": [
+        {
+            "annotationType": "IMAGE_2D",
+            "frameResourceId": "",
+            "name": "",
+            "tags": {},
+            "id": "",
+            "objects": [],
+            "laneLines": [],
+            "imageDrivableRegions2d": [],
+            "imageRegions2d": []
+        },
+        {
+            "annotationType": "POINT_CLOUD_3D",
+            "objects": [
+                {
+                    "id": "04ba6d2d-c6ef-4943-a4d5-63ff781ed900",
+                    "trackId": "1",
+                    "initTimestamp": "2022-12-20T08:26:41.500271616Z",
+                    "category": "TRUCK",
+                    "motion": {
+                        "velocity": {
+                            "x": 10000.0,
+                            "y": 0.0,
+                            "z": 0.0
+                        }
+                    },
+                    "spaceType": "FREE_3D",
+                    "bbox3d": {
+                        "extension": {
+                            "x": 5.96,
+                            "y": 2.74,
+                            "z": 3.67
+                        },
+                        "pose": {
+                            "translation": {
+                                "x": 51.62273264127338,
+                                "y": -0.718859521431732,
+                                "z": 1.046107291216737
+                            },
+                            "rotationEuler": {
+                                "z": -0.03298926035672359,
+                                "x": 0.0,
+                                "y": 0.0
+                            }
+                        },
+                        "id": ""
+                    },
+                    "cipv": "1",
+                    "drivableRegion": true,
+                    "movementState": "MOVEMENT",
+                    "subCategory": "TRUCK",
+                    "position": "unknown",
+                    "confidence": 0.0,
+                    "objectClasses": [],
+                    "points": [],
+                    "truncation": false,
+                    "shelter": false,
+                    "coordinateType": "UNKNOWN",
+                    "pointCount": "0",
+                    "onLaneType": "NOT_ON_LANE",
+                    "tireGroundContactPoints": [],
+                    "ignore": false,
+                    "vehicleOrientation": "UNKNOWN_ORIENTATION",
+                    "egoCar": false,
+                    "shelterCategory": "UNKNOWN_SHELTER",
+                    "trafficLightCategory": "UNKNOWN_LIGHT",
+                    "trafficLightColor": "TLC_UNKNOWN",
+                    "trafficLightShapes": [],
+                    "roadSignType": "UNKNOWN_TYPE",
+                    "roadSignClassifications": [],
+                    "roadSignSpeedLimit": "UNKNOWN",
+                    "groundMarkingPoints": [],
+                    "trafficLightColors": [],
+                    "weatherTypes": [],
+                    "overWidth": false,
+                    "laneInformation": "",
+                    "isInclined": false,
+                    "polygon": [],
+                    "isMultiObj": false,
+                    "isOnAdjacentLane": "0",
+                    "isOnEgoLaneline": "0",
+                    "point_cnt_total": 1696,
+                    "point_cnt_zv": 0,
+                    "point_cnt_vld128": 680,
+                    "point_cnt_invs": 1016
+                },
+                {
+                    "id": "72aab29a-9615-44f6-95b5-ad7a2afa5f02",
+                    "trackId": "2",
+                    "initTimestamp": "2022-12-20T08:26:41.500271616Z",
+                    "category": "TRAILER",
+                    "motion": {
+                        "velocity": {
+                            "x": 10000.0,
+                            "y": 0.0,
+                            "z": 0.0
+                        }
+                    },
+                    "spaceType": "FREE_3D",
+                    "bbox3d": {
+                        "extension": {
+                            "x": 20.51,
+                            "y": 3.88,
+                            "z": 3.93
+                        },
+                        "pose": {
+                            "translation": {
+                                "x": 202.82294548920606,
+                                "y": -0.6797350682478671,
+                                "z": 0.13848920104271475
+                            },
+                            "rotationEuler": {
+                                "z": -0.022021405482201564,
+                                "x": 0.0,
+                                "y": 0.0
+                            }
+                        },
+                        "id": ""
+                    },
+                    "drivableRegion": true,
+                    "movementState": "MOVEMENT",
+                    "subCategory": "TRAILER",
+                    "position": "unknown",
+                    "confidence": 0.0,
+                    "objectClasses": [],
+                    "points": [],
+                    "truncation": false,
+                    "shelter": false,
+                    "coordinateType": "UNKNOWN",
+                    "pointCount": "0",
+                    "onLaneType": "NOT_ON_LANE",
+                    "tireGroundContactPoints": [],
+                    "ignore": false,
+                    "cipv": "0",
+                    "vehicleOrientation": "UNKNOWN_ORIENTATION",
+                    "egoCar": false,
+                    "shelterCategory": "UNKNOWN_SHELTER",
+                    "trafficLightCategory": "UNKNOWN_LIGHT",
+                    "trafficLightColor": "TLC_UNKNOWN",
+                    "trafficLightShapes": [],
+                    "roadSignType": "UNKNOWN_TYPE",
+                    "roadSignClassifications": [],
+                    "roadSignSpeedLimit": "UNKNOWN",
+                    "groundMarkingPoints": [],
+                    "trafficLightColors": [],
+                    "weatherTypes": [],
+                    "overWidth": false,
+                    "laneInformation": "",
+                    "isInclined": false,
+                    "polygon": [],
+                    "isMultiObj": false,
+                    "isOnAdjacentLane": "0",
+                    "isOnEgoLaneline": "0",
+                    "point_cnt_total": 151,
+                    "point_cnt_zv": 0,
+                    "point_cnt_vld128": 31,
+                    "point_cnt_invs": 120
+                },
+                {
+                    "id": "c870293a-4267-483a-8f02-f63b0a7ec37e",
+                    "trackId": "3",
+                    "initTimestamp": "2022-12-20T08:26:41.500271616Z",
+                    "category": "TRAILER",
+                    "motion": {
+                        "velocity": {
+                            "x": 10000.0,
+                            "y": 0.0,
+                            "z": 0.0
+                        }
+                    },
+                    "spaceType": "FREE_3D",
+                    "bbox3d": {
+                        "extension": {
+                            "x": 16.81,
+                            "y": 3.88,
+                            "z": 3.64
+                        },
+                        "pose": {
+                            "translation": {
+                                "x": 259.18954417960526,
+                                "y": 2.7652670628895097,
+                                "z": -0.19920954141432953
+                            },
+                            "rotationEuler": {
+                                "z": -0.010564423715280657,
+                                "x": 0.0,
+                                "y": 0.0
+                            }
+                        },
+                        "id": ""
+                    },
+                    "drivableRegion": true,
+                    "movementState": "MOVEMENT",
+                    "subCategory": "TRAILER",
+                    "position": "unknown",
+                    "isOnAdjacentLane": "1",
+                    "confidence": 0.0,
+                    "objectClasses": [],
+                    "points": [],
+                    "truncation": false,
+                    "shelter": false,
+                    "coordinateType": "UNKNOWN",
+                    "pointCount": "0",
+                    "onLaneType": "NOT_ON_LANE",
+                    "tireGroundContactPoints": [],
+                    "ignore": false,
+                    "cipv": "0",
+                    "vehicleOrientation": "UNKNOWN_ORIENTATION",
+                    "egoCar": false,
+                    "shelterCategory": "UNKNOWN_SHELTER",
+                    "trafficLightCategory": "UNKNOWN_LIGHT",
+                    "trafficLightColor": "TLC_UNKNOWN",
+                    "trafficLightShapes": [],
+                    "roadSignType": "UNKNOWN_TYPE",
+                    "roadSignClassifications": [],
+                    "roadSignSpeedLimit": "UNKNOWN",
+                    "groundMarkingPoints": [],
+                    "trafficLightColors": [],
+                    "weatherTypes": [],
+                    "overWidth": false,
+                    "laneInformation": "",
+                    "isInclined": false,
+                    "polygon": [],
+                    "isMultiObj": false,
+                    "isOnEgoLaneline": "0",
+                    "point_cnt_total": 93,
+                    "point_cnt_zv": 0,
+                    "point_cnt_vld128": 19,
+                    "point_cnt_invs": 74
+                },
+                {
+                    "id": "f308fcb8-31d1-4997-9eeb-dc1eb5b87700",
+                    "trackId": "4",
+                    "initTimestamp": "2022-12-20T08:26:41.500271616Z",
+                    "category": "EMERGENCYVEHICLE",
+                    "motion": {
+                        "velocity": {
+                            "x": 10000.0,
+                            "y": 0.0,
+                            "z": 0.0
+                        }
+                    },
+                    "spaceType": "FREE_3D",
+                    "bbox3d": {
+                        "extension": {
+                            "x": 5.54,
+                            "y": 2.27,
+                            "z": 1.92
+                        },
+                        "pose": {
+                            "translation": {
+                                "x": 113.35845199631446,
+                                "y": 23.606222974830178,
+                                "z": -0.8795132098377851
+                            },
+                            "rotationEuler": {
+                                "z": 3.108603393055539,
+                                "x": 0.0,
+                                "y": 0.0
+                            }
+                        },
+                        "id": ""
+                    },
+                    "drivableRegion": true,
+                    "movementState": "MOVEMENT",
+                    "subCategory": "EMERGENCYVEHICLE",
+                    "position": "unknown",
+                    "confidence": 0.0,
+                    "objectClasses": [],
+                    "points": [],
+                    "truncation": false,
+                    "shelter": false,
+                    "coordinateType": "UNKNOWN",
+                    "pointCount": "0",
+                    "onLaneType": "NOT_ON_LANE",
+                    "tireGroundContactPoints": [],
+                    "ignore": false,
+                    "cipv": "0",
+                    "vehicleOrientation": "UNKNOWN_ORIENTATION",
+                    "egoCar": false,
+                    "shelterCategory": "UNKNOWN_SHELTER",
+                    "trafficLightCategory": "UNKNOWN_LIGHT",
+                    "trafficLightColor": "TLC_UNKNOWN",
+                    "trafficLightShapes": [],
+                    "roadSignType": "UNKNOWN_TYPE",
+                    "roadSignClassifications": [],
+                    "roadSignSpeedLimit": "UNKNOWN",
+                    "groundMarkingPoints": [],
+                    "trafficLightColors": [],
+                    "weatherTypes": [],
+                    "overWidth": false,
+                    "laneInformation": "",
+                    "isInclined": false,
+                    "polygon": [],
+                    "isMultiObj": false,
+                    "isOnAdjacentLane": "0",
+                    "isOnEgoLaneline": "0",
+                    "point_cnt_total": 23,
+                    "point_cnt_zv": 0,
+                    "point_cnt_vld128": 0,
+                    "point_cnt_invs": 23
+                },
+                {
+                    "id": "3a1aa9b5-2c4f-4d78-a0af-ed7a7eda4e50",
+                    "trackId": "5",
+                    "initTimestamp": "2022-12-20T08:26:41.500271616Z",
+                    "category": "TRUCK",
+                    "motion": {
+                        "velocity": {
+                            "x": 10000.0,
+                            "y": 0.0,
+                            "z": 0.0
+                        }
+                    },
+                    "spaceType": "FREE_3D",
+                    "bbox3d": {
+                        "extension": {
+                            "x": 10.98,
+                            "y": 3.43,
+                            "z": 3.86
+                        },
+                        "pose": {
+                            "translation": {
+                                "x": 228.34753375037195,
+                                "y": 20.924351738288355,
+                                "z": -0.53303836208911
+                            },
+                            "rotationEuler": {
+                                "z": 3.108603393055539,
+                                "x": 0.0,
+                                "y": 0.0
+                            }
+                        },
+                        "id": ""
+                    },
+                    "drivableRegion": true,
+                    "movementState": "MOVEMENT",
+                    "subCategory": "TRUCK",
+                    "position": "unknown",
+                    "confidence": 0.0,
+                    "objectClasses": [],
+                    "points": [],
+                    "truncation": false,
+                    "shelter": false,
+                    "coordinateType": "UNKNOWN",
+                    "pointCount": "0",
+                    "onLaneType": "NOT_ON_LANE",
+                    "tireGroundContactPoints": [],
+                    "ignore": false,
+                    "cipv": "0",
+                    "vehicleOrientation": "UNKNOWN_ORIENTATION",
+                    "egoCar": false,
+                    "shelterCategory": "UNKNOWN_SHELTER",
+                    "trafficLightCategory": "UNKNOWN_LIGHT",
+                    "trafficLightColor": "TLC_UNKNOWN",
+                    "trafficLightShapes": [],
+                    "roadSignType": "UNKNOWN_TYPE",
+                    "roadSignClassifications": [],
+                    "roadSignSpeedLimit": "UNKNOWN",
+                    "groundMarkingPoints": [],
+                    "trafficLightColors": [],
+                    "weatherTypes": [],
+                    "overWidth": false,
+                    "laneInformation": "",
+                    "isInclined": false,
+                    "polygon": [],
+                    "isMultiObj": false,
+                    "isOnAdjacentLane": "0",
+                    "isOnEgoLaneline": "0",
+                    "point_cnt_total": 45,
+                    "point_cnt_zv": 0,
+                    "point_cnt_vld128": 6,
+                    "point_cnt_invs": 39
+                }
+            ],
+            "frameResourceId": "",
+            "name": "",
+            "tags": {},
+            "id": "",
+            "laneLines": [],
+            "imageDrivableRegions2d": [],
+            "imageRegions2d": []
+        }
+    ],
+    "id": "",
+    "annotationTaskId": "",
+    "name": "",
+    "tags": {},
+    "beatSequenceAnnotationId": "",
+    "planIdMaps": []
+}
