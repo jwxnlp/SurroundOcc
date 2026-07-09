@@ -127,7 +127,7 @@ def lidar_to_world_to_lidar(pc,lidar_calibrated_sensor,lidar_ego_pose,
 
 
 def main(nusc, val_list, indice, nuscenesyaml, args, config):
-
+    """"""
     save_path = args.save_path
     data_root = args.dataroot
     learning_map = nuscenesyaml['learning_map']
@@ -473,7 +473,7 @@ if __name__ == '__main__':
     parse.add_argument('--save_path', type=str, default='./data/GT_occupancy/')
     parse.add_argument('--start', type=int, default=0)
     parse.add_argument('--end', type=int, default=850)
-    parse.add_argument('--dataroot', type=str, default='./data/nuScenes/')
+    parse.add_argument('--dataroot', type=str, default='./data/nuscenes')
     parse.add_argument('--nusc_val_list', type=str, default='./nuscenes_val_list.txt')
     parse.add_argument('--label_mapping', type=str, default='nuscenes.yaml')
     args=parse.parse_args()
@@ -484,7 +484,6 @@ if __name__ == '__main__':
         with open(args.nusc_val_list, 'r') as file:
             for item in file:
                 val_list.append(item[:-1])
-        file.close()
 
         nusc = NuScenes(version='v1.0-trainval',
                         dataroot=args.dataroot,
@@ -499,8 +498,7 @@ if __name__ == '__main__':
         config = yaml.safe_load(stream)
 
     # load learning map
-    label_mapping = args.label_mapping
-    with open(label_mapping, 'r') as stream:
+    with open(args.label_mapping, 'r') as stream:
         nuscenesyaml = yaml.safe_load(stream)
 
 

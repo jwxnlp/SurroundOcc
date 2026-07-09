@@ -1,6 +1,14 @@
-import os, sys
-import cv2, imageio
+import os, sys, time
+
+os.environ['QT_QPA_PLATFORM']='offscreen'
+
+# import cv2, imageio
+from pyvirtualdisplay import Display
+
 import mayavi.mlab as mlab
+
+mlab.options.offscreen = True
+
 import numpy as np
 import torch
 
@@ -31,7 +39,6 @@ colors = np.array(
     ]
 ).astype(np.uint8)
 
-#mlab.options.offscreen = True
 
 voxel_size = 0.5
 pc_range = [-50, -50,  -5, 50, 50, 3]
@@ -45,27 +52,26 @@ fov_voxels[:, 0] += pc_range[0]
 fov_voxels[:, 1] += pc_range[1]
 fov_voxels[:, 2] += pc_range[2]
 
+with Display(visible=0, size=(2560, 1440)):
+    #figure = mlab.figure(size=(600, 600), bgcolor=(1, 1, 1))
+    figure = mlab.figure(size=(2560, 1440), bgcolor=(1, 1, 1))
+    # pdb.set_trace()
+    plt_plot_fov = mlab.points3d(
+        fov_voxels[:, 0],
+        fov_voxels[:, 1],
+        fov_voxels[:, 2],
+        fov_voxels[:, 3],
+        colormap="viridis",
+        scale_factor=voxel_size - 0.05*voxel_size,
+        mode="cube",
+        opacity=1.0,
+        vmin=0,
+        vmax=19,
+    )
 
-#figure = mlab.figure(size=(600, 600), bgcolor=(1, 1, 1))
-figure = mlab.figure(size=(2560, 1440), bgcolor=(1, 1, 1))
-# pdb.set_trace()
-plt_plot_fov = mlab.points3d(
-    fov_voxels[:, 0],
-    fov_voxels[:, 1],
-    fov_voxels[:, 2],
-    fov_voxels[:, 3],
-    colormap="viridis",
-    scale_factor=voxel_size - 0.05*voxel_size,
-    mode="cube",
-    opacity=1.0,
-    vmin=0,
-    vmax=19,
-)
+    plt_plot_fov.glyph.scale_mode = "scale_by_vector"
+    plt_plot_fov.module_manager.scalar_lut_manager.lut.table = colors
 
-
-plt_plot_fov.glyph.scale_mode = "scale_by_vector"
-plt_plot_fov.module_manager.scalar_lut_manager.lut.table = colors
-
-
-#mlab.savefig('temp/mayavi.png')
-mlab.show()
+    mlab.savefig('temp/mayavi.png')
+    # mlab.show()
+    mlab.close(all=True)
